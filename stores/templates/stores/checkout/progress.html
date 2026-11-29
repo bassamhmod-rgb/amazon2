@@ -1,0 +1,6 @@
+<ol class="checkout-steps" aria-label="خطوات الطلب">
+    <li>السلة</li>
+    <li {% if step == 'checkout' %}aria-current="step"{% endif %}>التوصيل والدفع</li>
+    <li {% if step == 'review' %}aria-current="step"{% endif %}>تأكيد الطلب</li>
+    <li {% if step == 'success' %}aria-current="step"{% endif %}>تم الإرسال</li>
+</ol>

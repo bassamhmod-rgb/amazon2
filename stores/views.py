@@ -118,6 +118,7 @@ def store_front(request, slug):
         "pauseMessage": store.sales_pause_message or "الطلبات متوقفة مؤقتاً.",
         "products": [{
             "id": str(p.pk), "name": p.name, "price": str(p.price) if p.show_price else None,
+            "image": p.main_image.url if p.main_image else "",
             "category": str(p.category_id or ""), "category2": str(p.category2_id or ""),
             "available": max(0, int(p.real_stock_calc)),
             "unlimited": p.allow_negative_stock_sale, "sellable": not p.purchase_from_center_only,
@@ -229,6 +230,7 @@ def product_public(request, store_slug, product_id):
         "paused": store.sales_paused,
         "pauseMessage": store.sales_pause_message or "الطلبات متوقفة مؤقتاً.",
         "products": [{"id": str(product.pk), "name": product.name,
+                      "image": product.main_image.url if product.main_image else "",
                       "price": str(product.price) if product.show_price else None,
                       "available": max(0, int(product.real_stock_calc)),
                       "unlimited": product.allow_negative_stock_sale, "sellable": not product.purchase_from_center_only}],

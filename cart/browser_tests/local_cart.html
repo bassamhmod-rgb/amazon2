@@ -46,6 +46,8 @@ try {
  document.getElementById('local-cart-close').click();
  check(!document.getElementById('local-cart-dialog').open,'cart closes');
  const cartNote=document.querySelector('#local-cart-items textarea');
+ check(!cartNote.closest('details').open,'optional notes start collapsed');
+ check(!!document.querySelector('.local-cart-unit-price'),'cart shows unit price');
  cartNote.value='blue size L';cartNote.dispatchEvent(new Event('input'));
  check(JSON.parse(localStorage.getItem('local-cart-browser-test'))[0].note==='blue size L','cart note saved immediately');
  card.querySelector('.product-image-link').click();
@@ -59,6 +61,12 @@ try {
  let saved=JSON.parse(localStorage.getItem('local-cart-browser-test'))[0];
  check(saved.quantity===2 && saved.note==='red size M','product editor updates instead of adding duplicate quantity');
  check(document.querySelector('#local-cart-items textarea').value==='red size M','cart note synchronized with product');
+ check(document.querySelector('#local-cart-items details').open,'saved notes stay expanded');
+ const cartList=document.getElementById('local-cart-items');
+ cartList.dataset.readonly='true';window.dispatchEvent(new Event('pageshow'));
+ check(!cartList.querySelector('input,textarea,button'),'review products cannot change quantities');
+ check(cartList.textContent.includes('red size M'),'review preserves product note');
+ delete cartList.dataset.readonly;window.dispatchEvent(new Event('pageshow'));
  card.querySelector('.product-image-link').click();
  editor=productDialog.querySelector('form');
  check(editor.elements.quantity.value==='2' && editor.elements.item_note.value==='red size M','reopening product restores saved changes');

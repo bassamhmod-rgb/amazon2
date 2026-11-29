@@ -1,0 +1,6 @@
+<div class="checkout-total-row">
+    <span>مجموع المنتجات</span>
+    <strong {% if local_config %}data-local-total{% endif %}>{% if not local_config %}{% if store.pricing_currency == 'USD' %}{{ cart.get_total|floatformat:2 }} ${% else %}{{ cart.get_total|floatformat:0 }} ل.س{% endif %}{% endif %}</strong>
+</div>
+<div class="checkout-total-row"><span>أجور التوصيل</span><span>تُحدّد مع المتجر</span></div>
+<p class="checkout-muted mb-0">المبلغ المعروض للمنتجات فقط. يُرجى الاتفاق مع المتجر على أجور التوصيل وموعده قبل الدفع.</p>

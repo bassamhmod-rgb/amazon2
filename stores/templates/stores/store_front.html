@@ -55,6 +55,11 @@ body {
     padding: 3rem 0 2rem; 
     color:#fff; 
 }
+@media (max-width: 767px) {
+    .hero-section { padding: 1.25rem 0; }
+    .hero-section .store-title-display { font-size: 1.8rem; margin-bottom: .75rem; }
+    .hero-image-placeholder { display: none; }
+}
 
 .store-title-display { 
     font-size:2.4rem; 
@@ -233,6 +238,10 @@ button.btn-primary {
     width: min(var(--product-image-size), 100%);
 }
 .products-grid .product-info { min-width: 0; }
+.products-grid.layout-vertical .store-card { height: 100%; display: flex; flex-direction: column; }
+.products-grid.layout-vertical .product-info { flex: 1; display: flex; flex-direction: column; }
+.products-grid.layout-vertical .product-name { min-height: 2.8em; line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.products-grid.layout-vertical .add-to-cart-form { margin-top: auto; }
 .catalog-category { background: #fff; border-radius: 24px; padding: 1.25rem; }
 .catalog-category[hidden], .product-column[hidden] { display: none !important; }
 .product-description {
@@ -525,6 +534,13 @@ button.btn-primary {
                         </div>
                     </div>
 
+                    <label for="catalog-sort" class="form-label mt-3">ترتيب المنتجات</label>
+                    <select id="catalog-sort" name="sort" class="form-select">
+                        <option value="">ترتيب المتجر</option>
+                        <option value="name">الاسم</option>
+                        <option value="price_asc">السعر: الأقل أولاً</option>
+                        <option value="price_desc">السعر: الأعلى أولاً</option>
+                    </select>
                     <button class="btn btn-primary mt-3">بحث</button>
                 </form>
             </div>

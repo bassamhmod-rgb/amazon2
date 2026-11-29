@@ -97,14 +97,35 @@
         });
         const list = document.getElementById('local-cart-items');
         if (list) {
+            const readonly = list.dataset.readonly === 'true';
             list.replaceChildren();
             if (!count) list.append(node('p', 'السلة فارغة.'));
             items.forEach(row => {
                 const line = node('div', undefined, 'local-cart-line');
-                const info = node('div');
-                info.append(node('strong', row.name || 'منتج غير متاح'), node('div', row.price == null ? 'السعر غير معروض' : money(Number(row.price) * row.quantity)));
-                line.append(info, quantityControl(row), button('حذف', 'حذف ' + row.name, () => change(row.id, 0)));
-                const label = node('label', 'ملاحظة (لون، قياس..)', 'local-cart-note');
+                if (row.image) {
+                    const url = new URL(row.image, location.href);
+                    if (['http:', 'https:'].includes(url.protocol)) {
+                        const image = node('img', undefined, 'local-cart-thumbnail');
+                        image.src = url.href; image.alt = row.name || ''; image.loading = 'lazy';
+                        line.append(image);
+                    }
+                }
+                const info = node('div', undefined, 'local-cart-info');
+                info.append(node('strong', row.name || 'منتج غير متاح'));
+                if (row.price != null) info.append(node('div', 'سعر الوحدة: ' + money(Number(row.price)), 'local-cart-unit-price'));
+                info.append(node('div', row.price == null ? 'السعر غير معروض' : 'المجموع: ' + money(Number(row.price) * row.quantity)));
+                line.append(info);
+                if (readonly) {
+                    line.append(node('span', 'الكمية: ' + row.quantity));
+                    if (row.note) line.append(node('p', row.note, 'local-cart-note'));
+                    list.append(line);
+                    return;
+                }
+                line.append(quantityControl(row), button('حذف', 'حذف ' + row.name, () => change(row.id, 0)));
+                const details = node('details', undefined, 'local-cart-note');
+                details.open = !!row.note;
+                details.append(node('summary', 'إضافة ملاحظة (لون، قياس..)'));
+                const label = node('label', 'ملاحظة المنتج');
                 const note = node('textarea', undefined, 'form-control mt-1');
                 note.value = row.note || ''; note.maxLength = 2000; note.rows = 2;
                 note.setAttribute('aria-label', 'ملاحظة ' + row.name);
@@ -112,11 +133,12 @@
                     const current = items.find(item => item.id === row.id);
                     if (current) { current.note = note.value; save(); }
                 });
-                label.append(note); line.append(label);
+                label.append(note); details.append(label); line.append(details);
                 list.append(line);
             });
         }
         document.querySelectorAll('[data-local-total]').forEach(el => { el.textContent = totalLabel(); });
+        document.querySelectorAll('[data-local-item-count]').forEach(el => { el.textContent = '(' + items.length + ' أصناف)'; });
         const required = document.getElementById('local-required-amount');
         if (required) required.textContent = hasHiddenPrice() ? 'يُحدّد عند تأكيد الطلب' : money(total() * Number(config.requiredPercent) / 100);
         const checkout = document.getElementById('local-checkout-link');
@@ -231,15 +253,32 @@
     }
     const search = document.getElementById('local-catalog-search');
     if (search) {
+        const originalOrder = new Map(Array.from(document.querySelectorAll('.product-column')).map((card, index) => [card.dataset.productId, index]));
+        if (search.elements.sort) search.elements.sort.value = new URL(location.href).searchParams.get('sort') || '';
         function filter(push) {
             const q = search.elements.q.value.trim().toLocaleLowerCase();
             const category = search.elements.category.value;
             const category2 = search.elements.category2.value;
+            const sort = search.elements.sort ? search.elements.sort.value : '';
             let visible = 0;
             document.querySelectorAll('.product-column').forEach(card => {
                 const p = catalogue.get(card.dataset.productId);
                 const show = p.name.toLocaleLowerCase().includes(q) && (!category || category === p.category) && (!category2 || category2 === p.category2);
                 card.hidden = !show; if (show) visible++;
+            });
+            document.querySelectorAll('.products-grid').forEach(grid => {
+                const cards = Array.from(grid.querySelectorAll('.product-column'));
+                cards.sort((a, b) => {
+                    const first = catalogue.get(a.dataset.productId);
+                    const second = catalogue.get(b.dataset.productId);
+                    if (sort === 'name') return first.name.localeCompare(second.name, 'ar');
+                    if (sort === 'price_asc' || sort === 'price_desc') {
+                        if (first.price == null || second.price == null) return (first.price == null) - (second.price == null);
+                        return (Number(first.price) - Number(second.price)) * (sort === 'price_asc' ? 1 : -1);
+                    }
+                    return originalOrder.get(a.dataset.productId) - originalOrder.get(b.dataset.productId);
+                });
+                cards.forEach(card => grid.append(card));
             });
             document.querySelectorAll('.catalog-category').forEach(section => {
                 section.hidden = !section.querySelector('.product-column:not([hidden])');
@@ -248,7 +287,7 @@
             if (empty) empty.hidden = visible > 0;
             if (push) {
                 const url = new URL(location.href);
-                ['q', 'category', 'category2'].forEach(name => {
+                ['q', 'category', 'category2', 'sort'].filter(name => search.elements[name]).forEach(name => {
                     const value = search.elements[name].value;
                     if (value) url.searchParams.set(name, value); else url.searchParams.delete(name);
                 });
@@ -260,7 +299,7 @@
         search.addEventListener('change', () => filter(true));
         window.addEventListener('popstate', () => {
             const params = new URL(location.href).searchParams;
-            ['q', 'category', 'category2'].forEach(name => { search.elements[name].value = params.get(name) || ''; });
+            ['q', 'category', 'category2', 'sort'].filter(name => search.elements[name]).forEach(name => { search.elements[name].value = params.get(name) || ''; });
             filter(false);
         });
         filter(false);

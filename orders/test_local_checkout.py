@@ -198,10 +198,32 @@ class LocalCheckoutTests(TestCase):
         response = self.client.get(reverse("orders:checkout", args=[self.store.slug]) + "?local=1")
         self.assertContains(response, '<option value="cod" selected>')
 
-    def test_review_hides_items_and_keeps_confirmation_form(self):
+    def test_review_collapses_readonly_items_and_keeps_confirmation_form(self):
         self.prepare()
         response = self.client.get(reverse("orders:review_order", args=[self.store.slug]))
-        self.assertNotContains(response, 'id="local-cart-items"')
+        self.assertContains(response, '<details class="checkout-products">')
+        self.assertContains(response, 'id="local-cart-items" data-readonly="true"')
+        self.assertNotContains(response, '<details class="checkout-products" open')
         self.assertContains(response, 'id="local-confirm-form"')
-        self.assertContains(response, 'class="review-actions"')
+        self.assertContains(response, 'checkout-confirm-bar')
         self.assertContains(response, 'data-local-total')
+        self.assertContains(response, 'تأكيد وإرسال الطلب')
+        self.assertNotContains(response, 'لم يتم اختيار أي وسيلة دفع')
+
+    def test_checkout_distinguishes_product_total_from_delivery_and_labels_notes(self):
+        response = self.client.get(reverse("orders:checkout", args=[self.store.slug]) + "?local=1")
+        self.assertContains(response, 'مجموع المنتجات')
+        self.assertContains(response, 'تُحدّد مع المتجر')
+        self.assertContains(response, 'for="customer-note"')
+        self.assertContains(response, 'id="transfer-methods" hidden disabled')
+        self.assertContains(response, 'مراجعة الطلب')
+
+    def test_transfer_accounts_have_distinct_copy_targets(self):
+        from stores.models import StorePaymentMethod
+        first = StorePaymentMethod.objects.create(store=self.store, name="First", account_number="111")
+        second = StorePaymentMethod.objects.create(store=self.store, name="Second", account_number="222")
+        response = self.client.get(reverse("orders:checkout", args=[self.store.slug]) + "?local=1")
+        for method in [first, second]:
+            self.assertContains(response, f'id="wallet-{method.pk}"')
+            self.assertContains(response, f'data-copy-account="wallet-{method.pk}"')
+        self.assertNotContains(response, 'id="wallet"')

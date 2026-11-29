@@ -2,16 +2,18 @@
 {% if local_config %}
 <link rel="stylesheet" href="{% static 'css/storefront_cart.css' %}">
 <div id="local-cart-message" class="alert alert-warning" role="status" hidden></div>
-<div class="container my-3">
-    <div class="bg-white rounded p-3">
-        {% if not hide_items %}
-        <h5>سلة المشتريات</h5>
+<section class="checkout-card mb-4" aria-label="منتجات الطلب">
+        {% if hide_items %}
+        <details class="checkout-products">
+            <summary>عرض المنتجات <span data-local-item-count></span></summary>
+            <div id="local-cart-items" data-readonly="true"></div>
+        </details>
+        {% else %}
+        <h2>راجع منتجاتك <span data-local-item-count></span></h2>
         <div id="local-cart-items"></div>
         {% endif %}
-        <p class="fw-bold mt-3">المجموع: <span data-local-total></span></p>
-        <a href="{% url 'stores:store_front' store.slug %}">العودة للمتجر وتعديل السلة</a>
-    </div>
-</div>
+        <a href="{% url 'stores:store_front' store.slug %}#catalog-start" class="d-inline-block mt-2">العودة للمتجر وتعديل السلة</a>
+</section>
 {{ local_config|json_script:"local-cart-config" }}
-<script src="{% static 'js/storefront_cart.js' %}?v=20261107-1" defer></script>
+<script src="{% static 'js/storefront_cart.js' %}?v=20261129-1" defer></script>
 {% endif %}
