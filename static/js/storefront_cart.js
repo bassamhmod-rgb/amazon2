@@ -106,7 +106,7 @@
                     const url = new URL(row.image, location.href);
                     if (['http:', 'https:'].includes(url.protocol)) {
                         const image = node('img', undefined, 'local-cart-thumbnail');
-                        image.width = 32; image.height = 32;
+                        image.width = 44; image.height = 44;
                         image.src = url.href; image.alt = row.name || ''; image.loading = 'lazy';
                         line.append(image);
                     }
