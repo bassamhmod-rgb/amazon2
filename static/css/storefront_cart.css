@@ -28,12 +28,11 @@ body:has(#local-cart-dialog[open], #local-product-dialog[open]) { overflow: hidd
 .local-product-quantity .local-quantity { display: flex; justify-content: center; gap: 2px; }
 .local-product-quantity .local-quantity input { width: 48px; min-width: 0; }
 .local-product-quantity .local-quantity button { min-width: 34px; padding-inline: 8px; }
-.local-cart-thumbnail { width: 64px; height: 64px; flex-shrink: 0; object-fit: contain; border: 1px solid #e8edf4; border-radius: 10px; }
+.local-cart-line > img.local-cart-thumbnail { box-sizing: border-box; width: 32px; height: 32px; min-width: 32px; max-width: 32px; min-height: 32px; max-height: 32px; flex: 0 0 32px; object-fit: contain; border: 1px solid #e8edf4; border-radius: 5px; }
 .local-cart-info { flex: 1; min-width: 130px; overflow-wrap: anywhere; }
 .local-cart-unit-price { font-size: .9rem; color: #596577; margin: 4px 0; }
 .local-cart-note summary { color: #245bb0; cursor: pointer; padding: 6px 0; }
 .local-cart-note label { display: block; margin-top: 8px; }
 @media (max-width: 480px) {
   .local-cart-line { gap: 10px; }
-  .local-cart-thumbnail { width: 50px; height: 50px; }
 }
