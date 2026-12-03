@@ -104,6 +104,16 @@
 
 <div class="content">
 
+    {% if consignment_devices %}
+    <div class="alert alert-info">
+        <strong>أجهزة الأمانة: {{ consignment_devices|length }}</strong>
+        <div>الكميات تشمل الأمانة. قيمة المخزون تخص ملك المحل فقط.</div>
+        {% for device in consignment_devices %}
+        <span class="badge bg-light text-dark" dir="ltr">{{ device.imei }} — {{ device.cost }} {{ device.currency }} — Supplier #{{ device.supplier_server_id }}</span>
+        {% endfor %}
+    </div>
+    {% endif %}
+
     <!-- العنوان -->
     <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
         <h3 class="mb-0">جرد المنتجات</h3>
@@ -200,6 +210,7 @@
                             {% else %}qty-zero{% endif %}
                         ">
                             {{ qty|display_number }}
+                            {% if product.consignment_quantity %}<small class="d-block">أمانة: {{ product.consignment_quantity }} / ملك المحل: {{ product.owned_quantity|display_number }}</small>{% endif %}
                         </td>
 
                         <td class="text-center">

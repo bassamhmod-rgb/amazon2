@@ -165,6 +165,14 @@ def refresh_dirty(store):
                 status__in=['confirmed', 'completed'], transaction_type__in=types,
                 document_kind__in=[1, 2]).prefetch_related('items').order_by('created_at', 'pk')
             snapshot['documents'] = [monetary_document(order, store) for order in orders]
+            if state.party_kind == 'supplier':
+                from orders.consignment import data, LEDGER, ledger_document, document_sort_key
+                for source in Order.objects.filter(store=store, status__in=['confirmed', 'completed'], document_kind=1).order_by('created_at', 'pk'):
+                    for entry in data(source.input_data).get(LEDGER, []):
+                        if entry['supplier_server_id'] == party.pk:
+                            snapshot['documents'].append(ledger_document(source, party.pk, entry['currency'], number(entry['amount'])))
+                snapshot['documents'].sort(key=document_sort_key)
+
         fingerprint = hashlib.sha256(json.dumps(snapshot, sort_keys=True, separators=(',', ':')).encode()).hexdigest()
         if fingerprint != state.fingerprint:
             snapshot.update(calculate(snapshot))

@@ -1,3 +1,4 @@
+from orders.consignment import ConsignmentConflict
 from accounts.support import support_questions_payload
 from .movement_attribution import serialize_attributed, apply_attributed, repair_attribution
 from .pull_snapshot import changed_rows
@@ -1611,6 +1612,9 @@ def _apply_warehouse_transfer_change(store, payload, server_id=None, product_res
             )
         if not product:
             raise ValueError("Transfer item product is required")
+        from orders.consignment import stock_snapshot
+        if any(unit['product_id'] == product.pk and unit['available'] for unit in stock_snapshot(store)):
+            raise ValueError('IMEI warehouse transfers are not supported in this trial')
         WarehouseTransferItem.objects.create(
             transfer=obj,
             store=store,
@@ -3927,6 +3931,8 @@ def sync_push(request):
                             "server_id": server_id,
                         })
 
+            from orders.consignment import refresh as refresh_devices
+            refresh_devices(store)
             from accounts.party_fx import refresh_dirty
             refresh_dirty(store)
 
@@ -4413,6 +4419,8 @@ def orders_push(request):
                     "items": created_items,
                 })
 
+            from orders.consignment import refresh as refresh_devices
+            refresh_devices(store)
             from accounts.party_fx import refresh_dirty
             refresh_dirty(store)
 
@@ -4420,6 +4428,8 @@ def orders_push(request):
     except OrderIdentityCollision as exc:
         return Response({"detail": str(exc), "code": "order_identity_collision",
                          "conflict": exc.conflict}, status=409)
+    except ConsignmentConflict as exc:
+        return Response({"detail": str(exc), "code": "device_conflict"}, status=409)
     except Exception as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -4619,7 +4629,10 @@ def orders_pull(request):
                     "error": str(exc),
                 })
         data, snapshot_token = changed_rows(request, "orders", merchant_id_int, data)
+        from orders.consignment import stock_snapshot
+        devices = stock_snapshot(store) if offset == 0 else None
         return Response({
+            "device_inventory": devices,
             "snapshot_token": snapshot_token,
             "merchant_id": merchant_id_int,
             "items": data,

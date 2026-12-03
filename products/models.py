@@ -191,6 +191,9 @@ class Product(models.Model):
             )
 
         for item in items:
+            from orders.consignment import device
+            if (device(item.input_data) or {}).get('ownership') == 'consignment':
+                continue
             qty = Decimal(item.quantity or 0) + Decimal(item.bonus_quantity or 0)
             transaction_type = item.order.transaction_type if item.order_id else ""
             is_inbound_cost = transaction_type in ("purchase", "sale_return")
