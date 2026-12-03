@@ -191,15 +191,22 @@ class Product(models.Model):
             )
 
         for item in items:
-            from orders.consignment import device
-            if (device(item.input_data) or {}).get('ownership') == 'consignment':
+            from orders.consignment import device, data
+            if (device(item.input_data) or data(item.input_data).get('consignment') or {}).get('ownership') == 'consignment':
                 continue
             qty = Decimal(item.quantity or 0) + Decimal(item.bonus_quantity or 0)
+            batch = data(item.input_data).get('consignment') or {}
+            qty -= sum((Decimal(str(entry['quantity'])) for entry in batch.get('allocations', [])
+                if entry.get('lot_id') is not None), Decimal(0))
+            if qty <= Decimal('0.00000001'):
+                continue
             transaction_type = item.order.transaction_type if item.order_id else ""
             is_inbound_cost = transaction_type in ("purchase", "sale_return")
             is_outbound_cost = transaction_type in ("sale", "purchase_return")
 
-            if item.buy_price is not None:
+            if batch.get('owned_unit_cost') is not None:
+                buy_price = Decimal(str(batch['owned_unit_cost']))
+            elif item.buy_price is not None:
                 buy_price = Decimal(item.buy_price)
             elif is_inbound_cost and item.price is not None:
                 buy_price = Decimal(item.price)
@@ -208,6 +215,9 @@ class Product(models.Model):
 
             cost = (Decimal(item.price or 0) * Decimal(item.quantity or 0)
                     if transaction_type in ("purchase", "purchase_return") else buy_price * qty)
+            full_quantity = Decimal(item.quantity or 0) + Decimal(item.bonus_quantity or 0)
+            if transaction_type == 'purchase_return' and full_quantity > qty:
+                cost *= qty / full_quantity
             if transaction_type == "purchase":
                 if item.order_id not in purchase_subtotals:
                     purchase_subtotals[item.order_id] = item.order.items.aggregate(

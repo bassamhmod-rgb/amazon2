@@ -106,10 +106,10 @@
 
     {% if consignment_devices %}
     <div class="alert alert-info">
-        <strong>أجهزة الأمانة: {{ consignment_devices|length }}</strong>
+        <strong>بضاعة الأمانة — دفعات/أجهزة: {{ consignment_devices|length }}</strong>
         <div>الكميات تشمل الأمانة. قيمة المخزون تخص ملك المحل فقط.</div>
         {% for device in consignment_devices %}
-        <span class="badge bg-light text-dark" dir="ltr">{{ device.imei }} — {{ device.cost }} {{ device.currency }} — Supplier #{{ device.supplier_server_id }}</span>
+        <span class="badge bg-light text-dark" dir="ltr">{% if device.imei %}IMEI: {{ device.imei }}{% else %}{{ device.lot_id }} — Qty: {{ device.remaining }}{% endif %} — {{ device.cost }} {{ device.currency }} — Supplier #{{ device.supplier_server_id }}</span>
         {% endfor %}
     </div>
     {% endif %}

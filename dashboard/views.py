@@ -237,7 +237,7 @@ def _validate_order_stock(request, store, warehouse, order=None):
     if len(locked) != len(totals):
         return "المادة المحددة غير موجودة في المتجر."
     if request.POST.get('transaction_type', 'sale') in ('sale', 'purchase_return') and OrderItem.objects.filter(
-            order__store=store, product_id__in=totals, input_data__contains='"device"').exists():
+            order__store=store, product_id__in=totals).filter(Q(input_data__contains='"device"') | Q(input_data__contains='"consignment"')).exists():
         return 'بيع أو إرجاع الأجهزة المرتبطة بـIMEI متاح من التطبيق التجريبي حالياً.'
     if store.allow_negative_warehouse_sale or request.POST.get("transaction_type", "sale") not in ("sale", "purchase_return"):
         return None
@@ -1362,7 +1362,7 @@ def delete_category(request, store_slug, category_id):
 def delete_order(request, store_slug, order_id):
     store = _get_store_for_dashboard(request, store_slug)
     order = get_object_or_404(Order, id=order_id, store=store)
-    if request.method == 'POST' and order.items.filter(input_data__contains='"device"').exists():
+    if request.method == 'POST' and order.items.filter(Q(input_data__contains='"device"') | Q(input_data__contains='"consignment"')).exists():
         messages.error(request, 'عدّل أو ألغِ فاتورة الأجهزة من التطبيق التجريبي للحفاظ على ربط IMEI.')
         return redirect('dashboard:order_detail_dashboard', store_slug=store.slug, order_id=order.pk)
     denied = _enforce_order_owner_for_store_user(request, store, order, store_slug)
@@ -1713,7 +1713,7 @@ def order_create(request, store_slug):
 def order_update(request, store_slug, order_id):
     store = _get_store_for_dashboard(request, store_slug)
     order = get_object_or_404(Order, id=order_id, store=store)
-    if request.method == 'POST' and order.items.filter(input_data__contains='"device"').exists():
+    if request.method == 'POST' and order.items.filter(Q(input_data__contains='"device"') | Q(input_data__contains='"consignment"')).exists():
         messages.error(request, 'تعديل فاتورة الأجهزة المرتبطة بـIMEI متاح من التطبيق التجريبي حالياً.')
         return redirect('dashboard:orders_list', store_slug=store.slug)
     denied = _enforce_order_owner_for_store_user(request, store, order, store_slug)
@@ -4074,14 +4074,13 @@ def inventory_list(request, store_slug):
         products_qs = products_qs.filter(remaining_qty__lt=0)
 
     # تصدير الجرد إلى CSV (يفتح في Excel)
-    from orders.consignment import replay
-    device_stock, _ = replay(Order.objects.filter(store=store).prefetch_related('items').order_by('created_at', 'pk'))
-    devices = [value for value in device_stock.values() if value['available']
+    from orders.consignment import stock_snapshot
+    devices = [value for value in stock_snapshot(store) if value['available']
         and (selected_warehouse is None or value['warehouse_id'] == selected_warehouse.pk)]
     consignments = [value for value in devices if value['ownership'] == 'consignment']
     products_qs = list(products_qs)
     for product in products_qs:
-        product.consignment_quantity = sum(1 for value in consignments if value['product_id'] == product.pk)
+        product.consignment_quantity = sum(Decimal(str(value.get('remaining', 1))) for value in consignments if value['product_id'] == product.pk)
         product.owned_quantity = product.remaining_qty - product.consignment_quantity
         product.stock_value = product.owned_quantity * product.last_buy_price
 

@@ -158,10 +158,14 @@ def document_sort_key(document):
 
 def stock_snapshot(store):
     from .models import Order, OrderItem
-    if not OrderItem.objects.filter(order__store=store, input_data__contains='"device"').exists():
+    from django.db.models import Q
+    if not OrderItem.objects.filter(order__store=store).filter(Q(input_data__contains='"device"') | Q(input_data__contains='"consignment"')).exists():
         return []
-    stock, _ = replay(Order.objects.filter(store=store).prefetch_related('items__product').order_by('created_at', 'pk'))
-    return list(stock.values())
+    orders = list(Order.objects.filter(store=store).prefetch_related('items__product').order_by('created_at', 'pk'))
+    stock, _ = replay(orders)
+    from .consignment_batches import replay_store
+    batches, _, _ = replay_store(store, orders)
+    return list(stock.values()) + batches
 
 
 def supplier_balances(store):
@@ -184,10 +188,30 @@ def refresh(store):
     from .models import Order
     from accounts.party_fx import mark_dirty
     from .models import OrderItem
-    if not OrderItem.objects.filter(order__store=store, input_data__contains='"device"').exists() and not Order.objects.filter(store=store, input_data__contains=LEDGER).exists():
+    from django.db.models import Q
+    if not OrderItem.objects.filter(order__store=store).filter(Q(input_data__contains='"device"') | Q(input_data__contains='"consignment"')).exists() and not Order.objects.filter(store=store, input_data__contains=LEDGER).exists():
         return {}
     orders = list(Order.objects.filter(store=store).prefetch_related('items__product').order_by('created_at', 'pk'))
     stock, effects = replay(orders)
+    from .consignment_batches import replay_store, KEY as BATCH_KEY
+    _, batch_effects, batch_updates = replay_store(store, orders)
+    for order_id, entries in batch_effects.items():
+        target = effects.setdefault(order_id, {})
+        for key, amount in entries.items():
+            target[key] = target.get(key, Decimal(0)) + amount
+    for order in orders:
+        for line in order.items.all():
+            update = batch_updates.get(line.pk)
+            if update is None:
+                continue
+            metadata, cost = update
+            raw = data(line.input_data)
+            raw[BATCH_KEY] = metadata
+            encoded = json.dumps(raw)
+            if encoded != line.input_data or line.buy_price != cost:
+                line.input_data = encoded
+                line.buy_price = cost
+                line.save(update_fields=['input_data', 'buy_price', 'mobile_update_time'])
     for order in orders:
         if order.transaction_type not in ('sale', 'sale_return'):
             continue

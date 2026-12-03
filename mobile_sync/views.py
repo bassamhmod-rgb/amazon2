@@ -4632,7 +4632,8 @@ def orders_pull(request):
         from orders.consignment import stock_snapshot
         devices = stock_snapshot(store) if offset == 0 else None
         return Response({
-            "device_inventory": devices,
+            "device_inventory": None if devices is None else [unit for unit in devices if unit.get('imei')],
+            "consignment_inventory": None if devices is None else [unit for unit in devices if unit.get('kind')],
             "snapshot_token": snapshot_token,
             "merchant_id": merchant_id_int,
             "items": data,
