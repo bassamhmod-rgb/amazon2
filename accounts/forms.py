@@ -3,9 +3,16 @@ from django.contrib.auth.models import User
 from django.contrib.auth.forms import UserCreationForm
 
 from stores.models import Store
+from .manager_passwords import validate_manager_password
 
 class SignUpForm(UserCreationForm):
     email = forms.EmailField(required=True)
+
+    def clean_password2(self):
+        password = super().clean_password2()
+        if password:
+            validate_manager_password(password)
+        return password
 
     class Meta:
         model = User

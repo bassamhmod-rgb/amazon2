@@ -171,7 +171,8 @@ class StoreSettingsAccountTests(TestCase):
 
     def save_settings(self, **overrides):
         data = {"slug": self.store.slug, "pricing_currency": "SYP", "exchange_rate": "1",
-                "username": "settings-owner", "description": "Changed description"}
+                "username": "settings-owner", "description": "Changed description",
+                "storefront_warehouses": [str(self.store.warehouses.filter(is_active=True).first().pk)]}
         data.update(overrides)
         return self.client.post(self.url, data, follow=True)
 

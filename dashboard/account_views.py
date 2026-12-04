@@ -13,6 +13,7 @@ from django.views.decorators.debug import sensitive_post_parameters
 from django.views.decorators.http import require_http_methods
 
 from accounts.models import StoreUser, ensure_owner_store_user
+from accounts.manager_passwords import validate_manager_password
 from stores.models import Store
 from .user_sync_notice import notify_user_sync_required
 
@@ -25,7 +26,7 @@ class OwnerAccountForm(forms.Form):
                                       widget=forms.PasswordInput(attrs={"autocomplete": "current-password"}))
     new_password = forms.CharField(label="كلمة المرور الجديدة", required=False, strip=False,
                                   widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}),
-                                  help_text="اتركها فارغة إذا أردت تغيير اسم المستخدم فقط.")
+                                  help_text="كلمة مرور المدير الجديدة يجب ألا تقل عن 5 خانات. اتركها فارغة إذا أردت تغيير اسم المستخدم فقط.")
     confirmation = forms.CharField(label="تأكيد كلمة المرور الجديدة", required=False, strip=False,
                                   widget=forms.PasswordInput(attrs={"autocomplete": "new-password"}))
 
@@ -54,6 +55,7 @@ class OwnerAccountForm(forms.Form):
             self.add_error("confirmation", "كلمتا المرور غير متطابقتين.")
         if password:
             try:
+                validate_manager_password(password)
                 validate_password(password, self.owner)
             except ValidationError as error:
                 self.add_error("new_password", error)

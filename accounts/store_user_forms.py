@@ -2,6 +2,7 @@ from django import forms
 from django.contrib.auth.models import User
 
 from .models import StoreUser
+from .manager_passwords import validate_manager_password
 
 
 PERMISSION_FIELDS = [
@@ -140,6 +141,10 @@ class StoreUserForm(forms.ModelForm):
             else:
                 self.fields["raw_password"].help_text = "لم يتم تعيين كلمة مرور بعد. ضع كلمة مرور ليتمكن المستخدم من تسجيل الدخول."
 
+        if self.is_owner:
+            self.fields["raw_password"].widget.attrs["minlength"] = 5
+            self.fields["raw_password"].help_text += " كلمة مرور المدير الجديدة يجب ألا تقل عن 5 خانات."
+
         for key, _ in PERMISSION_FIELDS:
             self.fields[permission_field_name(key)].initial = self.is_owner or bool(perms.get(key))
             self.fields[permission_field_name(key)].disabled = self.is_owner
@@ -149,6 +154,12 @@ class StoreUserForm(forms.ModelForm):
                 field.widget.attrs.setdefault("class", "form-check-input")
             else:
                 field.widget.attrs.setdefault("class", "form-control")
+
+    def clean_raw_password(self):
+        password = self.cleaned_data.get("raw_password", "")
+        if self.is_owner and password:
+            validate_manager_password(password)
+        return password
 
     def clean_identifier(self):
         value = self.cleaned_data["identifier"]

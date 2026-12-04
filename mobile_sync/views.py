@@ -3048,6 +3048,37 @@ def store_user_login(request):
 
 @api_view(["POST"])
 @permission_classes([AllowAny])
+def replace_default_manager_password(request):
+    payload = request.data if isinstance(request.data, dict) else {}
+    store = Store.objects.filter(pk=_to_int(payload.get("merchant_id"))).first()
+    if not store:
+        return Response({"detail": "Store not found"}, status=404)
+    identifier = _to_str(payload.get("identifier")).strip()
+    current_password = _to_str(payload.get("password"))
+    new_password = _to_str(payload.get("new_password"))
+    with transaction.atomic():
+        owner = type(store.owner).objects.select_for_update().get(pk=store.owner_id)
+        if (identifier.lower() != owner.username.lower() or not owner.is_active or
+                current_password != "12345" or not owner.check_password(current_password)):
+            return Response({"detail": "بيانات المدير غير صحيحة."}, status=401)
+        if len(new_password.strip()) < 5 or new_password.strip() == "12345":
+            return Response({"detail": "اختر كلمة مرور غير افتراضية لا تقل عن 5 خانات."}, status=400)
+        others = StoreUser.objects.filter(store__owner_id=owner.pk).exclude(auth_user_id=owner.pk)
+        if any(user.check_password(new_password) for user in others):
+            return Response({"detail": "كلمة المرور مستخدمة من حساب آخر ضمن متاجرك."}, status=400)
+        owner.set_password(new_password)
+        owner.save(update_fields=["password"])
+        store.owner = owner
+        _ensure_owner_store_user(store)
+        profiles = StoreUser.objects.filter(auth_user_id=owner.pk, store__owner_id=owner.pk)
+        for profile in profiles:
+            profile.password = owner.password
+            profile.save(update_fields=["password"])
+    return Response({"password_hash": owner.password})
+
+
+@api_view(["POST"])
+@permission_classes([AllowAny])
 def check_pos_device(request):
     payload = request.data if isinstance(request.data, dict) else {}
     merchant_id = _to_int(payload.get("merchant_id"))
