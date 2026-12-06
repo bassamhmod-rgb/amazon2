@@ -10,11 +10,23 @@
 <p id="local-catalog-empty" hidden></p>
 <dialog id="local-cart-dialog"><button id="local-cart-close"></button><div id="local-cart-items"></div><button id="local-cart-clear"></button><a id="local-checkout-link" href="#checkout">Checkout</a><span data-local-total></span></dialog>
 <form id="local-confirm-form"><input name="local_cart"><input name="checkout_token" value="test-token"><button type="submit">Confirm</button></form>
+<form id="delivery-form" enctype="multipart/form-data"><input name="address" required value="Test address"><button type="submit">Review order</button></form>
 <script type="application/json" id="local-cart-config">{"key":"local-cart-browser-test","currency":"USD","displayCurrency":"BOTH","rate":"100","products":[{"id":"1","name":"First","price":"10","category":"1","category2":"","available":3,"unlimited":false,"sellable":true},{"id":"2","name":"Second","price":"20","category":"2","category2":"","available":5,"unlimited":false,"sellable":true}]}</script>
 <script>
 localStorage.removeItem('local-cart-browser-test');
+const testConfig=JSON.parse(document.getElementById('local-cart-config').textContent);
+testConfig.page='checkout';
+testConfig.validateUrl='/mock-cart-validation/';
+testConfig.csrfToken='test-token';
+document.getElementById('local-cart-config').textContent=JSON.stringify(testConfig);
 let requests=0;
-window.fetch=()=>{requests++;throw Error('Unexpected network');};
+let stockError='';
+let networkError=false;
+window.fetch=async()=>{
+ requests++;
+ if(networkError)throw Error('Offline');
+ return {ok:!stockError,json:async()=>stockError?{error:stockError}:{valid:true}};
+};
 window.addEventListener('error',e=>{document.getElementById('result').textContent='FAIL: '+e.message;});
 document.getElementById('local-confirm-form').addEventListener('submit',e=>e.preventDefault());
 </script>
@@ -27,7 +39,7 @@ function runScript(config,callback){
  document.getElementById('local-cart-config').textContent=JSON.stringify(config);
  const s=document.createElement('script');s.src='../../static/js/storefront_cart.js';s.onload=callback;document.body.append(s);
 }
-try {
+(async()=>{try {
  const card=document.querySelector('[data-product-id="1"]');
  check(!card.querySelector('button[type=submit]').disabled,'add enabled after cart initialization');
  card.querySelector('button[type=submit]').click();
@@ -38,6 +50,11 @@ try {
  card.querySelector('.local-quantity button:last-child').click();
  card.querySelector('.local-quantity button:last-child').click();
  check(JSON.parse(localStorage.getItem('local-cart-browser-test'))[0].quantity===3,'stock limit enforced');
+ const stockDialog=document.getElementById('local-cart-error-dialog');
+ check(stockDialog.open && stockDialog.textContent.includes('First'),'stock shortage opens a modal identifying the product');
+ check(stockDialog.textContent.includes('4') && stockDialog.textContent.includes('3'),'shortage shows requested and available quantities');
+ stockDialog.querySelector('button').click();
+ check(!stockDialog.open,'customer can close shortage and edit cart');
  const search=document.getElementById('local-catalog-search');
  search.elements.category.value='2';search.dispatchEvent(new Event('change'));
  check(card.hidden && !document.querySelector('[data-product-id="2"]').hidden,'local category filtering');
@@ -74,10 +91,46 @@ try {
  localStorage.setItem('local-cart-browser-test',JSON.stringify([{id:'1',name:'First',price:'10',quantity:2}]));
  window.dispatchEvent(new StorageEvent('storage',{key:'local-cart-browser-test'}));
  check(document.getElementById('cart-count').textContent==='2','cross-tab cart updates');
+ check(requests===0,'browsing and quantity changes remain local');
+ const checkout=document.getElementById('local-checkout-link');
+ stockError='الكمية المطلوبة غير متوفرة: First';
+ const click=new MouseEvent('click',{bubbles:true,cancelable:true});
+ checkout.dispatchEvent(click);
+ check(click.defaultPrevented,'checkout navigation blocked while stock is being checked');
+ await new Promise(resolve=>setTimeout(resolve,0));
+ check(stockDialog.open && !location.hash,'server shortage prevents checkout and opens modal');
+ stockDialog.querySelector('button').click();
  document.getElementById('local-confirm-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+ await new Promise(resolve=>setTimeout(resolve,0));
+ check(stockDialog.open && !document.getElementById('local-confirm-form').elements.local_cart.value,'server shortage blocks final form');
+ check(!sessionStorage.getItem('local-cart-browser-test:submitted:test-token'),'rejected cart has no submission snapshot');
+ stockDialog.querySelector('button').click();
+ stockError='';networkError=true;
+ checkout.click();
+ await new Promise(resolve=>setTimeout(resolve,0));
+ check(stockDialog.open && !location.hash,'network failure keeps customer on current step');
+ stockDialog.querySelector('button').click();
+ networkError=false;
+ checkout.click();
+ await new Promise(resolve=>setTimeout(resolve,0));
+ check(location.hash==='#checkout','valid cart advances after server approval');
+ const delivery=document.getElementById('delivery-form');
+ let deliverySubmissions=0;
+ delivery.addEventListener('submit',event=>{if(!event.defaultPrevented)deliverySubmissions++;event.preventDefault();});
+ stockError='الكمية المطلوبة غير متوفرة: First';
+ delivery.requestSubmit();
+ await new Promise(resolve=>setTimeout(resolve,0));
+ check(stockDialog.open && deliverySubmissions===0,'stock shortage blocks delivery-to-review form');
+ stockDialog.querySelector('button').click();
+ stockError='';
+ delivery.requestSubmit();
+ await new Promise(resolve=>setTimeout(resolve,0));
+ check(deliverySubmissions===1,'delivery form continues exactly once after stock approval');
+ document.getElementById('local-confirm-form').dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}));
+ await new Promise(resolve=>setTimeout(resolve,0));
  const rows=JSON.parse(document.getElementById('local-confirm-form').elements.local_cart.value);
  check(rows.length===1 && rows[0].quantity===2 && rows[0].price==='10','final confirmation includes cart');
- check(requests===0,'no cart network requests');
+ check(requests===7,'only checkout and confirmation validate remotely');
  localStorage.setItem('local-cart-browser-test',JSON.stringify([{id:'1',name:'First',price:'10',quantity:3}]));
  const success={key:'local-cart-browser-test',currency:'USD',displayCurrency:'USD',page:'success',token:'test-token'};
  runScript(success,()=>{
@@ -89,5 +142,5 @@ try {
    });
   }catch(e){result.textContent='FAIL: '+e.message;}
  });
-}catch(e){result.textContent='FAIL: '+e.message;}
+}catch(e){result.textContent='FAIL: '+e.message;}})();
 </script></body></html>

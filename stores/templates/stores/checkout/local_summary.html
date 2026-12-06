@@ -1,6 +1,6 @@
 {% load static %}
 {% if local_config %}
-<link rel="stylesheet" href="{% static 'css/storefront_cart.css' %}?v=20261129-3">
+<link rel="stylesheet" href="{% static 'css/storefront_cart.css' %}?v=20261205-1">
 <div id="local-cart-message" class="alert alert-warning" role="status" hidden></div>
 <section class="checkout-card mb-4" aria-label="منتجات الطلب">
         {% if hide_items %}
@@ -15,5 +15,5 @@
         <a href="{% url 'stores:store_front' store.slug %}#catalog-start" class="d-inline-block mt-2">العودة للمتجر وتعديل السلة</a>
 </section>
 {{ local_config|json_script:"local-cart-config" }}
-<script src="{% static 'js/storefront_cart.js' %}?v=20261129-3" defer></script>
+<script src="{% static 'js/storefront_cart.js' %}?v=20261205-1" defer></script>
 {% endif %}

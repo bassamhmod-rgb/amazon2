@@ -3,7 +3,7 @@ import uuid
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 
 from accounts.models import Customer
@@ -30,6 +30,60 @@ class LocalCheckoutTests(TestCase):
         })
         self.assertEqual(response.status_code, 302)
         return self.client.session["checkout_data"]["checkout_token"]
+
+    def validate_cart(self, quantity=2, client=None):
+        return (client or self.client).post(
+            reverse("cart:validate_local_cart", args=[self.store.slug]),
+            {"local_cart": json.dumps([{"id": str(self.product.pk), "quantity": quantity, "price": "10"}])},
+        )
+
+    def test_preflight_checks_live_stock_without_saving_cart_or_order(self):
+        self.assertEqual(self.validate_cart(10).json(), {"valid": True})
+        self.product.stock = 1
+        self.product.save(update_fields=["stock"])
+        response = self.validate_cart(2)
+        self.assertEqual(response.status_code, 409)
+        self.assertIn(self.product.name, response.json()["error"])
+        self.assertIn("غير متوفرة", response.json()["error"])
+        self.assertFalse(Cart.objects.exists())
+        self.assertFalse(Order.objects.exists())
+        self.assertNotIn("checkout_data", self.client.session)
+        self.assertEqual(self.validate_cart(1).json(), {"valid": True})
+
+    def test_preflight_rejects_whole_cart_when_one_line_is_unavailable(self):
+        other = Product.objects.create(store=self.store, name="Second product", price=5, stock=0)
+        response = self.client.post(reverse("cart:validate_local_cart", args=[self.store.slug]), {
+            "local_cart": json.dumps([
+                {"id": str(self.product.pk), "quantity": 1, "price": "10"},
+                {"id": str(other.pk), "quantity": 1, "price": "5"},
+            ]),
+        })
+        self.assertEqual(response.status_code, 409)
+        self.assertIn(other.name, response.json()["error"])
+        self.assertFalse(Order.objects.exists())
+
+    def test_preflight_honors_negative_stock_permission_and_paused_sales(self):
+        self.product.allow_negative_stock_sale = True
+        self.product.save(update_fields=["allow_negative_stock_sale"])
+        self.assertEqual(self.validate_cart(20).status_code, 200)
+        self.store.sales_paused = True
+        self.store.save(update_fields=["sales_paused"])
+        self.assertEqual(self.validate_cart().status_code, 409)
+
+    @override_settings(CSRF_FAILURE_VIEW="django.views.csrf.csrf_failure")
+    def test_preflight_requires_post_and_csrf_but_allows_guest_shopping(self):
+        guest = Client(enforce_csrf_checks=True)
+        url = reverse("cart:validate_local_cart", args=[self.store.slug])
+        self.assertEqual(guest.get(url).status_code, 405)
+        self.assertEqual(self.validate_cart(client=guest).status_code, 403)
+        page = guest.get(reverse("stores:store_front", args=[self.store.slug]))
+        config = page.context["storefront_data"]
+        self.assertEqual(config["validateUrl"], url)
+        response = guest.post(url, {
+            "local_cart": json.dumps([{"id": str(self.product.pk), "quantity": 1, "price": "10"}]),
+        }, HTTP_X_CSRFTOKEN=config["csrfToken"])
+        self.assertEqual(response.json(), {"valid": True})
+        self.assertIn("no-store", response["Cache-Control"])
 
     def confirm(self, rows=None, token=None):
         token = token or self.prepare()

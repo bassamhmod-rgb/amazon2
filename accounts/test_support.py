@@ -13,20 +13,18 @@ class SupportQuestionTests(TestCase):
         self.first = SupportQuestion.objects.create(question='الأول', answer='الإجابة', sort_order=1)
         SupportQuestion.objects.create(question='مخفي', answer='مسودة', is_active=False)
 
-    def test_snapshot_in_both_sync_responses_including_empty_store_delta(self):
+    def test_general_sync_responses_do_not_include_support_questions(self):
         for url in [
             '/api/mobile/v1/stores/?since=9223372036854775807',
             f'/api/mobile/v1/store-users/?merchant_id={self.store.pk}',
         ]:
             response = self.client.get(url)
             self.assertEqual(response.status_code, 200)
-            questions = response.json()['support_questions']
-            self.assertEqual([q['id'] for q in questions], [self.first.pk, self.second.pk])
-            self.assertIn('https://youtu.be/example', questions[1]['answer'])
+            self.assertNotIn('support_questions', response.json())
 
     def test_removal_propagates_as_empty_snapshot(self):
         SupportQuestion.objects.all().delete()
-        self.assertEqual(self.client.get('/api/mobile/v1/stores/').json()['support_questions'], [])
+        self.assertEqual(self.client.get('/api/mobile/v1/support-questions/').json()['support_questions'], [])
 
     def test_dedicated_refresh_excludes_disabled_and_deleted_questions(self):
         url = '/api/mobile/v1/support-questions/'

@@ -8,6 +8,27 @@ from decimal import Decimal
 from stores.models import Store
 from products.models import Product
 from .models import Cart, CartItem
+from .local import validated_local_items
+from stores.storefront_stock import allocate_cart_items
+from django.db import transaction
+from django.views.decorators.http import require_POST
+from django.views.decorators.cache import never_cache
+
+
+@require_POST
+@never_cache
+@transaction.atomic
+def validate_local_cart(request, store_slug):
+    """Check current stock without saving a cart, reserving stock or creating orders."""
+    store = get_object_or_404(Store, slug=store_slug, is_active=True)
+    if store.sales_paused:
+        return JsonResponse({"error": store.sales_pause_message or "الطلبات متوقفة مؤقتاً."}, status=409)
+    try:
+        items = validated_local_items(request.POST.get("local_cart", ""), store)
+        allocate_cart_items(store, items)
+    except ValueError as error:
+        return JsonResponse({"error": str(error)}, status=409)
+    return JsonResponse({"valid": True})
 
 #دالة مساعدة
 def get_cart(request, store):

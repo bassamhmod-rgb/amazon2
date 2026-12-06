@@ -26,6 +26,62 @@
             box.textContent = text; box.hidden = !text;
         });
     }
+    let errorDialog;
+    function showError(text) {
+        message(text);
+        if (!errorDialog) {
+            errorDialog = document.createElement('dialog');
+            errorDialog.id = 'local-cart-error-dialog';
+            errorDialog.dir = 'rtl';
+            errorDialog.setAttribute('role', 'alertdialog');
+            errorDialog.setAttribute('aria-labelledby', 'local-cart-error-title');
+            errorDialog.setAttribute('aria-describedby', 'local-cart-error-text');
+            const title = node('h2', 'تعذّر متابعة الطلب');
+            title.id = 'local-cart-error-title';
+            const body = node('p');
+            body.id = 'local-cart-error-text';
+            const close = button('مراجعة السلة', 'إغلاق التنبيه ومراجعة السلة', () => errorDialog.close());
+            errorDialog.append(title, body, node('p', 'راجع الكميات في السلة قبل المتابعة.'), close);
+            document.body.append(errorDialog);
+        }
+        errorDialog.querySelector('#local-cart-error-text').textContent = text;
+        if (!errorDialog.open) errorDialog.showModal();
+        return false;
+    }
+    const cartRows = () => items.map(row => ({id: row.id, quantity: row.quantity, price: row.price, note: row.note || ''}));
+    let checking = false;
+    async function validateBeforeNextStep(control) {
+        if (checking) return false;
+        read();
+        if (!items.length || !storageOK || config.paused) {
+            return showError(config.paused ? config.pauseMessage : 'السلة فارغة أو تعذّر حفظها. راجع السلة قبل المتابعة.');
+        }
+        const snapshot = JSON.stringify(cartRows());
+        checking = true;
+        control.setAttribute('aria-busy', 'true');
+        try {
+            const response = await fetch(config.validateUrl, {
+                method: 'POST', credentials: 'same-origin', cache: 'no-store',
+                headers: {'X-CSRFToken': config.csrfToken},
+                body: new URLSearchParams({local_cart: snapshot}),
+            });
+            const result = await response.json();
+            if (!response.ok || result.valid !== true) {
+                return showError(result.error || 'تعذّر التحقق من توفر الكميات. حاول مجدداً.');
+            }
+            read();
+            if (!storageOK || JSON.stringify(cartRows()) !== snapshot) {
+                render();
+                return showError('تغيّرت السلة أثناء التحقق. راجع الكميات ثم اضغط المتابعة مجدداً.');
+            }
+            return true;
+        } catch (_) {
+            return showError('تعذّر التحقق من توفر الكميات. تحقق من الاتصال ثم حاول مجدداً؛ لم يتم الانتقال للخطوة التالية.');
+        } finally {
+            checking = false;
+            control.removeAttribute('aria-busy');
+        }
+    }
     function save() {
         try { localStorage.setItem(config.key, JSON.stringify(items)); storageOK = true; }
         catch (_) { storageOK = false; message('تعذّر حفظ السلة على الجهاز. لا تغلق الصفحة؛ فعّل التخزين المحلي قبل متابعة الطلب.'); }
@@ -71,8 +127,10 @@
         if (!product || !Number.isSafeInteger(quantity) || quantity < 0 || quantity > 2147483647) return;
         if (quantity > (existing ? existing.quantity : 0)) {
             if (config.paused) return message(config.pauseMessage);
-            if (!product.sellable) return message('هذا المنتج غير متاح للشراء عبر المتجر.');
-            if (!product.unlimited && quantity > product.available) return message('الكمية المطلوبة غير متوفرة: ' + product.name);
+            if (!product.sellable) return showError('هذا المنتج غير متاح للشراء عبر المتجر.');
+            if (!product.unlimited && quantity > product.available) return showError(
+                'الكمية المطلوبة غير متوفرة: ' + product.name + '\nالمطلوب: ' + quantity +
+                ' — المتوفر: ' + product.available + '\nلم يتم تغيير كمية السلة؛ الكمية المحفوظة: ' + (existing ? existing.quantity : 0));
         }
         message('');
         if (!quantity) items = items.filter(row => row.id !== id);
@@ -228,29 +286,35 @@
         }));
     }
     const checkoutLink = document.getElementById('local-checkout-link');
-    if (checkoutLink) checkoutLink.addEventListener('click', event => {
-        save();
-        if (!items.length || !storageOK || config.paused) {
-            event.preventDefault(); message(config.paused ? config.pauseMessage : 'راجع السلة وحفظها قبل المتابعة.');
-        }
+    if (checkoutLink) checkoutLink.addEventListener('click', async event => {
+        event.preventDefault();
+        if (await validateBeforeNextStep(checkoutLink)) location.assign(checkoutLink.href);
     });
     // Checkout/review read the same local cart; only the final form carries it.
     const confirm = document.getElementById('local-confirm-form');
-    if (confirm) confirm.addEventListener('submit', event => {
-        read();
-        if (!items.length || !storageOK) { event.preventDefault(); return message('السلة فارغة أو غير قابلة للقراءة. ارجع للمتجر.'); }
-        const rows = items.map(row => ({id: row.id, quantity: row.quantity, price: row.price, note: row.note || ''}));
+    function guardForm(form, prepare) {
+        let validated = false;
+        form.addEventListener('submit', async event => {
+            if (validated) { validated = false; return; }
+            event.preventDefault();
+            if (!await validateBeforeNextStep(form)) return;
+            if (prepare && !prepare()) return;
+            validated = true;
+            form.requestSubmit(event.submitter || undefined);
+        });
+    }
+    if (confirm) guardForm(confirm, () => {
+        const rows = cartRows();
         confirm.elements.local_cart.value = JSON.stringify(rows);
         try { sessionStorage.setItem(config.key + ':submitted:' + confirm.elements.checkout_token.value, JSON.stringify(rows)); }
-        catch (_) { event.preventDefault(); return message('تعذّر حفظ بيانات التأكيد على الجهاز. فعّل التخزين ثم حاول مجدداً.'); }
-        confirm.querySelector('button[type=submit], button:not([type])').disabled = true;
+        catch (_) { return showError('تعذّر حفظ بيانات التأكيد على الجهاز. فعّل التخزين ثم حاول مجدداً.'); }
+        // Disable after native submission so the clicked button can submit normally.
+        setTimeout(() => { confirm.querySelector('button[type=submit], button:not([type])').disabled = true; }, 0);
+        return true;
     });
     if (config.page === 'checkout') {
         const form = document.querySelector('form[enctype]');
-        form.addEventListener('submit', event => {
-            read();
-            if (!items.length || !storageOK) { event.preventDefault(); message('السلة فارغة أو غير قابلة للقراءة. ارجع للمتجر.'); }
-        });
+        guardForm(form);
     }
     const search = document.getElementById('local-catalog-search');
     if (search) {

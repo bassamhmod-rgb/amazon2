@@ -1,6 +1,8 @@
 """Browser cart support. Cart rows are never saved during local checkout."""
 import json
 from decimal import Decimal, InvalidOperation
+from django.middleware.csrf import get_token
+from django.urls import reverse
 
 from .models import CartItem
 from products.models import Product
@@ -9,6 +11,8 @@ from products.models import Product
 def local_checkout_config(request, store):
     return {
         "key": f"storefront-cart:v1:{store.pk}:{request.user.pk if request.user.is_authenticated else 'guest'}",
+        "validateUrl": reverse("cart:validate_local_cart", args=[store.slug]),
+        "csrfToken": get_token(request),
         "currency": store.pricing_currency,
         "decimalPlaces": store.currency_decimal_places,
         "displayCurrency": store.display_currency,

@@ -1,4 +1,11 @@
 [hidden] { display: none !important; }
+#local-cart-error-dialog { width: min(92vw, 460px); box-sizing: border-box; border: 2px solid #dc3545; border-radius: 18px; padding: 24px; color: #172033; background: #fff; text-align: right; }
+#local-cart-error-dialog::backdrop { background: #152139aa; }
+#local-cart-error-dialog h2 { color: #b42332; font-size: 22px; margin: 0 0 16px; }
+#local-cart-error-text { white-space: pre-line; overflow-wrap: anywhere; font-size: 18px; font-weight: bold; line-height: 1.8; }
+#local-cart-error-dialog button { display: block; width: 100%; margin-top: 20px; min-height: 44px; }
+body:has(#local-cart-error-dialog[open]) { overflow: hidden; }
+[aria-busy="true"] { cursor: progress; }
 body { padding-bottom: 58px; }
 #local-cart-message { position: sticky; top: 0; z-index: 1070; }
 #local-cart-bar { position: fixed; bottom: max(8px, env(safe-area-inset-bottom)); left: 5%; width: 90%; z-index: 1040; border: 0; border-radius: 10px; background: #0d6efd; color: white; padding: 6px 12px; min-height: 36px; font-size: 14px; line-height: 1.4; box-shadow: 0 4px 20px #0003; font-weight: bold; }
