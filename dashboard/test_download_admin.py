@@ -33,6 +33,8 @@ class DownloadAdminTests(SimpleTestCase):
         self.assertIn('data-copy-download="/dashboard/downloads/windows/1/"', str(model_admin.download_link(obj)))
         self.assertIn(WindowsInstaller, admin.site._registry)
         self.assertIn("admin/js/download_link.js", model_admin.media._js)
+        self.assertIn("admin/js/installer_upload_progress.js", model_admin.media._js)
+        self.assertIn("admin/js/installer_upload_progress.js", AppUpdateAdmin(AppUpdate, admin.site).media._js)
 
     def test_installer_rejects_non_windows_extensions(self):
         field = WindowsInstaller._meta.get_field("file")

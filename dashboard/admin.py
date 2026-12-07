@@ -25,7 +25,7 @@ class DownloadLinkAdmin(admin.ModelAdmin):
         )
 
     class Media:
-        js = ("admin/js/download_link.js", "admin/js/app_update_upload_progress.js")
+        js = ("admin/js/download_link.js", "admin/js/installer_upload_progress.js")
 
 
 @admin.register(AppUpdate)
