@@ -1,10 +1,38 @@
 from django.contrib import admin
+from django.utils.html import format_html
+from django.urls import reverse
 
-from .models import AppUpdate, ContactInfo, Expense, ExpenseReason, ExpenseType
+from .models import AppUpdate, ContactInfo, Expense, ExpenseReason, ExpenseType, WindowsInstaller
+
+
+class DownloadLinkAdmin(admin.ModelAdmin):
+    readonly_fields = ("download_link",)
+
+    @admin.display(description="رابط التنزيل")
+    def download_link(self, obj):
+        if not obj or not obj.pk or not obj.file:
+            return "احفظ الملف أولاً ليظهر رابط التنزيل."
+        url = self.download_url(obj)
+        return format_html(
+            '<div class="download-link-tools">'
+            '<input type="url" readonly value="{}" aria-label="رابط التنزيل" '
+            'dir="ltr" style="width: min(100%, 600px); box-sizing: border-box;"> '
+            '<button type="button" class="button" data-copy-download="{}">'
+            'نسخ رابط التنزيل</button> '
+            '<a href="{}" target="_blank" rel="noopener">تنزيل الملف</a>'
+            '<span role="status" aria-live="polite" style="margin: 0 8px;"></span>'
+            '</div>', url, url, url,
+        )
+
+    class Media:
+        js = ("admin/js/download_link.js", "admin/js/app_update_upload_progress.js")
 
 
 @admin.register(AppUpdate)
-class AppUpdateAdmin(admin.ModelAdmin):
+class AppUpdateAdmin(DownloadLinkAdmin):
+    def download_url(self, obj):
+        return reverse("mobile_sync:app_update_download", args=[obj.pk])
+
     list_display = (
         "platform",
         "version",
@@ -17,8 +45,16 @@ class AppUpdateAdmin(admin.ModelAdmin):
     search_fields = ("version", "notes", "file")
     ordering = ("platform", "-build", "-id")
 
-    class Media:
-        js = ("admin/js/app_update_upload_progress.js",)
+
+@admin.register(WindowsInstaller)
+class WindowsInstallerAdmin(DownloadLinkAdmin):
+    def download_url(self, obj):
+        return reverse("dashboard:windows_installer_download", args=[obj.pk])
+
+    list_display = ("title", "version", "created_at", "updated_at")
+    search_fields = ("title", "version", "notes", "file")
+    fields = ("title", "version", "file", "download_link", "notes", "created_at", "updated_at")
+    readonly_fields = ("download_link", "created_at", "updated_at")
 
 
 admin.site.register(ExpenseType)

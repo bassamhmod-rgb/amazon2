@@ -46,7 +46,7 @@
   }
 
   window.addEventListener("load", function () {
-    var form = document.querySelector("form#appupdate_form");
+    var form = document.querySelector("form#appupdate_form, form#windowsinstaller_form");
     if (!form) return;
 
     form.addEventListener("submit", function (event) {

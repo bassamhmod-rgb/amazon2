@@ -1,6 +1,7 @@
 ﻿from decimal import Decimal
 
 from django.db import models
+from django.core.validators import FileExtensionValidator
 from django.utils import timezone
 import time
 
@@ -156,6 +157,26 @@ class ContactInfo(models.Model):
     def save(self, *args, **kwargs):
         _touch_mobile_update_time(self, kwargs)
         return super().save(*args, **kwargs)
+
+
+class WindowsInstaller(models.Model):
+    title = models.CharField("الاسم", max_length=160)
+    version = models.CharField("الإصدار", max_length=40, blank=True)
+    file = models.FileField(
+        "ملف التثبيت", upload_to="windows_installers/",
+        validators=[FileExtensionValidator(["exe", "msi"])],
+    )
+    notes = models.TextField("ملاحظات", blank=True)
+    created_at = models.DateTimeField("تاريخ الإضافة", auto_now_add=True)
+    updated_at = models.DateTimeField("آخر تعديل", auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name = "ملف تثبيت ويندوز"
+        verbose_name_plural = "ملفات تثبيت ويندوز"
+
+    def __str__(self):
+        return f"{self.title} {self.version}".strip()
 
 
 class AppUpdate(models.Model):

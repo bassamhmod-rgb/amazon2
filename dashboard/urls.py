@@ -5,8 +5,10 @@ from . import views_api
 from . import warehouse_transfer_views
 from . import handover_views
 from .account_views import owner_account
+from .download_views import windows_installer_download
 app_name = "dashboard"
 urlpatterns = [
+    path("downloads/windows/<int:installer_id>/", windows_installer_download, name="windows_installer_download"),
     path("<slug:store_slug>/products/transfers/", warehouse_transfer_views.transfer_list, name="warehouse_transfers"),
     path("<slug:store_slug>/products/transfers/add/", warehouse_transfer_views.transfer_create, name="warehouse_transfer_create"),
     path("<slug:store_slug>/products/transfers/<int:transfer_id>/", warehouse_transfer_views.transfer_detail, name="warehouse_transfer_detail"),
