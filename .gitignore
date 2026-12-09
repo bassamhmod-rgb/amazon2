@@ -3,6 +3,9 @@ __pycache__/
 *.pyc
 *.pyo
 
+# Runtime logs
+*.log
+
 # Database
 db.sqlite3
 
