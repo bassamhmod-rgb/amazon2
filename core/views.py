@@ -3,6 +3,7 @@ from django.db.models import Q, Exists, OuterRef
 from stores.models import Store
 from products.models import Product, Category
 from .search_utils import expand_keywords
+from .models import PlatformSettings
 
 
 def index(request):
@@ -94,12 +95,12 @@ def index(request):
 
 
 def contact(request):
-    return render(request, "core/contact.html")
+    return render(request, "core/contact.html", {"platform_settings": PlatformSettings.load()})
 
 
 def about(request):
-    return render(request, "core/about.html")
+    return render(request, "core/about.html", {"platform_settings": PlatformSettings.load()})
 
 
 def terms(request):
-    return render(request, "core/terms.html")
+    return render(request, "core/terms.html", {"platform_settings": PlatformSettings.load()})
