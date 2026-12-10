@@ -54,7 +54,7 @@ from stores.models import (
     WarehouseTransferItem,
 )
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, Q, Count
+from django.db.models import Prefetch, Q, Count, OuterRef, Subquery
 
 
 STORE_WEB_LOGIN_SIGNER_SALT = "mobile_sync.store_web_login"
@@ -2603,8 +2603,18 @@ def products_pull(request):
         return device_error
 
     qs = Product.objects.filter(store_id=merchant_id_int).order_by("id")
+    pos_purchase_cost = request.query_params.get("pos_purchase_cost") == "1"
+    if pos_purchase_cost:
+        latest_cost = OrderItem.objects.filter(
+            product_id=OuterRef("pk"), order__store_id=merchant_id_int,
+            order__transaction_type="purchase", order__status="completed",
+            order__document_kind=1, buy_price__gt=0,
+        ).order_by("-order__created_at", "-order_id", "-id").values("buy_price")[:1]
+        qs = qs.annotate(pos_purchase_cost=Subquery(latest_cost))
 
-    if since not in (None, "", "0"):
+    # Purchase changes need not change the product timestamp. The snapshot
+    # detects cost-only changes for POS without changing regular catalog sync.
+    if not pos_purchase_cost and since not in (None, "", "0"):
         try:
             since_int = int(since)
         except (TypeError, ValueError):
@@ -2630,7 +2640,7 @@ def products_pull(request):
             ),
             "show_price": p.show_price,
             "input_data": p.input_data,
-            "buy_price": float(p.buy_price if isinstance(p.buy_price, Decimal) else p.buy_price),
+            "buy_price": float((p.pos_purchase_cost or p.buy_price) if pos_purchase_cost else p.buy_price),
             "stock": p.stock,
             "stock_alert_threshold": p.stock_alert_threshold,
             "allow_negative_stock_sale": p.allow_negative_stock_sale,
@@ -2667,7 +2677,8 @@ def products_pull(request):
     ]
 
     max_update_time = max((x["update_time"] for x in data), default=0)
-    data, snapshot_token = changed_rows(request, "products", merchant_id_int, data)
+    data, snapshot_token = changed_rows(request,
+        "products_pos_cost" if pos_purchase_cost else "products", merchant_id_int, data)
     return Response(
         {
             "merchant_id": merchant_id_int,
