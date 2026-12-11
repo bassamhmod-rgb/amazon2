@@ -2607,7 +2607,7 @@ def products_pull(request):
     if pos_purchase_cost:
         latest_cost = OrderItem.objects.filter(
             product_id=OuterRef("pk"), order__store_id=merchant_id_int,
-            order__transaction_type="purchase", order__status="completed",
+            order__transaction_type="purchase", order__status__in=["confirmed", "completed"],
             order__document_kind=1, buy_price__gt=0,
         ).order_by("-order__created_at", "-order_id", "-id").values("buy_price")[:1]
         qs = qs.annotate(pos_purchase_cost=Subquery(latest_cost))

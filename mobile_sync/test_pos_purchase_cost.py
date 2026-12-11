@@ -28,8 +28,8 @@ class PosPurchaseCostTests(TestCase):
         self.assertEqual(response.status_code, 200, response.data)
         return response.data
 
-    def purchase(self, cost):
-        order = Order.objects.create(store=self.store, status='completed',
+    def purchase(self, cost, status='confirmed'):
+        order = Order.objects.create(store=self.store, status=status,
                                      transaction_type='purchase', document_kind=1)
         return OrderItem.objects.create(order=order, product=self.product,
                                         quantity=2, price=cost, buy_price=cost)
@@ -53,3 +53,12 @@ class PosPurchaseCostTests(TestCase):
         changed = self.pull(True, **options)
         self.assertEqual(changed['items'][0]['buy_price'], 9)
         self.assertEqual(self.pull()['items'][0]['buy_price'], 3)
+
+    def test_pending_purchase_does_not_replace_confirmed_cost(self):
+        self.purchase(5)
+        self.purchase(9, status='pending')
+        self.assertEqual(self.pull(True)['items'][0]['buy_price'], 5)
+
+    def test_legacy_completed_purchase_is_still_supported(self):
+        self.purchase(8, status='completed')
+        self.assertEqual(self.pull(True)['items'][0]['buy_price'], 8)

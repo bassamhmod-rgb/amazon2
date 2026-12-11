@@ -226,14 +226,14 @@
     <div class="row g-3">
         <div class="col-md-4">
             <label>الحسم</label>
-            <input type="number" name="discount" step="0.01"
+            <input type="number" name="discount" step="any"
                    class="form-control en-num" value="0"
                    oninput="calculateTotal()">
         </div>
 
         <div class="col-md-4">
             <label>المدفوع</label>
-            <input type="number" name="payment" step="0.01"
+            <input type="number" name="payment" step="any"
                    class="form-control en-num" value="0">
         </div>
 
@@ -249,7 +249,7 @@
 <div class="col-md-4">
 <label class="fw-bold text-primary">الكاش باك (نقاط)</label>
 <input type="number" name="cashback_amount"
-       step="0.01" class="form-control en-num"
+       step="any" class="form-control en-num"
        placeholder="محسوب تلقائياً ويمكن التعديل">
 </div>
 </div>
@@ -377,9 +377,9 @@ function selectProduct(item) {
     row.innerHTML = `
         <td>${item.name}<input type="hidden" name="product_id[]" value="${item.id}"></td>
         <td><input type="number" name="price[]" value="${item.price}"
-                   class="form-control price en-num" step="0.01" oninput="calculateTotal()"></td>
+                   class="form-control price en-num" step="any" oninput="calculateTotal()"></td>
         <td><input type="number" name="quantity[]" value="1"
-                   class="form-control quantity en-num" step="0.01" min="0.01"
+                   class="form-control quantity en-num" step="any" min="0.01"
                    oninput="calculateTotal()"></td>
         <td class="subtotal fw-bold en-num">${item.price}</td>
         <td><button class="btn btn-danger btn-sm"
