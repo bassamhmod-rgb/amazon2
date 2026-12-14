@@ -46,6 +46,12 @@ class Store(models.Model):
     slug = models.SlugField(unique=True)
     logo = models.ImageField(upload_to="store_logos/", blank=True, null=True)
     mobile = models.CharField(max_length=20, unique=True, blank=True, null=True)
+    address = models.CharField(max_length=500, blank=True, verbose_name="العنوان")
+    copy_count = models.PositiveIntegerField(
+        blank=True, null=True, verbose_name="عدد النسخ",
+        validators=[MinValueValidator(1)],
+    )
+    date = models.DateField(blank=True, null=True, verbose_name="التاريخ")
     activation_code = models.CharField(max_length=32, unique=True, blank=True, null=True)
     licensed_device_id = models.CharField(max_length=128, blank=True, null=True)
     update_file = models.FileField(

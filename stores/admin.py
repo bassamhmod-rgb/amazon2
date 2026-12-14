@@ -8,22 +8,21 @@ class StoreAdmin(admin.ModelAdmin):
         "owner",
         "mobile",
         "activation_code",
+        "address",
+        "copy_count",
+        "date",
         "licensed_device_id",
-        "update_file_platform",
-        "update_file_active",
-        "max_store_users",
-        "rkmdb",
-        "rkmtb",
-        "theme",
-        "is_active",
     )
-    search_fields = ("name", "owner__username", "mobile", "activation_code", "licensed_device_id")
-    list_filter = ("theme", "is_active", "update_file_active", "update_file_platform")
+    search_fields = ("name", "owner__username", "mobile", "address", "activation_code", "licensed_device_id")
+    list_filter = ("address", "theme", "is_active", "update_file_active", "update_file_platform")
     fields = (
         "owner",
         "name",
         "slug",
         "mobile",
+        "address",
+        "copy_count",
+        "date",
         "max_store_users",
         "activation_code",
         "licensed_device_id",
