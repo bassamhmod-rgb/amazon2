@@ -62,3 +62,25 @@ class PosPurchaseCostTests(TestCase):
     def test_legacy_completed_purchase_is_still_supported(self):
         self.purchase(8, status='completed')
         self.assertEqual(self.pull(True)['items'][0]['buy_price'], 8)
+
+    def test_pos_calculated_stock_tracks_quantity_changes_without_product_update(self):
+        self.product.stock = Decimal('1.5')
+        self.product.save()
+        item = self.purchase(7)
+        item.direction = 1
+        item.bonus_quantity = Decimal('0.5')
+        item.save()
+        first = self.pull(True)
+        self.assertEqual(first['items'][0]['calculated_stock'], 4)
+        self.assertEqual(first['items'][0]['stock'], Decimal('1.5'))
+        regular = self.pull()['items'][0]
+        self.assertNotIn('calculated_stock', regular)
+        self.assertEqual(regular['stock'], Decimal('1.5'))
+
+        options = {'since': 999999999, 'snapshot_token': first['snapshot_token']}
+        self.assertEqual(self.pull(True, **options)['items'], [])
+        item.quantity = Decimal('3.25')
+        item.direction = -1
+        item.save()
+        changed = self.pull(True, **options)['items'][0]
+        self.assertEqual(changed['calculated_stock'], -2.25)

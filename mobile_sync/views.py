@@ -45,6 +45,7 @@ from employees.models import (
     SalaryPaymentVoucher,
 )
 from stores.models import Store
+from stores.storefront_stock import with_storefront_stock
 from stores.models import TrialDevice
 from stores.models import (
     InventoryAdjustment,
@@ -2611,9 +2612,12 @@ def products_pull(request):
             order__document_kind=1, buy_price__gt=0,
         ).order_by("-order__created_at", "-order_id", "-id").values("buy_price")[:1]
         qs = qs.annotate(pos_purchase_cost=Subquery(latest_cost))
+        qs = with_storefront_stock(
+            qs, Store.objects.get(pk=merchant_id_int), [], active_only=False
+        )
 
     # Purchase changes need not change the product timestamp. The snapshot
-    # detects cost-only changes for POS without changing regular catalog sync.
+    # detects cost/quantity-only changes for POS without changing regular catalog sync.
     if not pos_purchase_cost and since not in (None, "", "0"):
         try:
             since_int = int(since)
@@ -2642,6 +2646,7 @@ def products_pull(request):
             "input_data": p.input_data,
             "buy_price": float((p.pos_purchase_cost or p.buy_price) if pos_purchase_cost else p.buy_price),
             "stock": p.stock,
+            **({"calculated_stock": float(p.real_stock_calc)} if pos_purchase_cost else {}),
             "stock_alert_threshold": p.stock_alert_threshold,
             "allow_negative_stock_sale": p.allow_negative_stock_sale,
             "main_image": _product_main_image_url(request, p),
