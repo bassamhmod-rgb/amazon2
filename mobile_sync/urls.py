@@ -1,9 +1,11 @@
 from django.urls import path
+from . import party_links
 
 from . import views
 from accounts.support import support_questions_pull
 
 urlpatterns = [
+    path('party-links/sync/', party_links.sync, name='party_links_sync'),
     path('support-questions/', support_questions_pull, name='support_questions'),
     path("orders/identity/", views.orders_identity_capabilities, name="orders_identity"),
     path("party-fx/sync/", views.party_fx_sync, name="party_fx_sync"),

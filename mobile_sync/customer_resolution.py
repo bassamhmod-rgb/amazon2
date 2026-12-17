@@ -7,11 +7,12 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
+from django.db.models import F
 
 from accounts.models import Customer, PointsTransaction, normalize_phone_number
 from orders.models import Order
 from stores.models import Store, Warehouse
-from .models import CustomerSyncAlias, CustomerSyncOrigin, CustomerResolutionReceipt
+from .models import CustomerSyncAlias, CustomerSyncOrigin, CustomerResolutionReceipt, PartyAccountLink
 
 
 class CustomerIdentityCollision(ValueError):
@@ -156,10 +157,15 @@ def resolve_customers(store, payload, serialize):
                 canonical.access_id = duplicate.access_id
             # Only these models reference Customer. Fail closed if a new relation
             # is introduced, instead of cascading away financial history.
-            supported = {Order, PointsTransaction, CustomerSyncOrigin, CustomerSyncAlias, Warehouse}
+            supported = {Order, PointsTransaction, CustomerSyncOrigin, CustomerSyncAlias, Warehouse, PartyAccountLink}
             if any(relation.related_model not in supported for relation in Customer._meta.related_objects):
                 raise ValueError("توجد حركات عملاء جديدة تحتاج دعماً قبل الدمج.")
             now = int(time.time() // 60)
+            if (PartyAccountLink.objects.filter(customer=canonical, deleted=False).exists() and
+                    PartyAccountLink.objects.filter(customer=duplicate, deleted=False).exists()):
+                raise ValueError('الحسابان مرتبطان بموردين مختلفين. فك أحد الربطين قبل توحيد العميلين.')
+            PartyAccountLink.objects.filter(customer=duplicate).update(
+                customer=canonical, revision=F('revision') + 1, mutation_key=uuid.uuid4().hex)
             # The retired warehouse-side customer link is no longer used.
             Warehouse.objects.filter(linked_customer=duplicate).update(
                 linked_customer=None, mobile_update_time=now, update_time=now)

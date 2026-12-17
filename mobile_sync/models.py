@@ -50,6 +50,25 @@ class CustomerSyncOrigin(models.Model):
             fields=["merchant_id", "origin_key"], name="unique_customer_sync_origin")]
 
 
+class PartyAccountLink(models.Model):
+    """Explicit relationship; the two ledgers remain independent."""
+    store = models.ForeignKey('stores.Store', on_delete=models.CASCADE)
+    link_key = models.CharField(max_length=64, unique=True)
+    customer = models.ForeignKey('accounts.Customer', null=True, on_delete=models.SET_NULL)
+    supplier = models.ForeignKey('accounts.Supplier', null=True, on_delete=models.SET_NULL)
+    revision = models.PositiveIntegerField(default=1)
+    mutation_key = models.CharField(max_length=64)
+    deleted = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['store', 'customer'],
+                condition=models.Q(deleted=False), name='unique_active_link_customer'),
+            models.UniqueConstraint(fields=['store', 'supplier'],
+                condition=models.Q(deleted=False), name='unique_active_link_supplier'),
+        ]
+
+
 class PullSnapshot(models.Model):
     """Immutable content receipts shared by all server workers."""
     token = models.CharField(max_length=64, primary_key=True)
