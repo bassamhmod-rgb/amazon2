@@ -3755,19 +3755,25 @@ def sync_push(request):
                 elif entity == "product":
                     obj = Product.objects.filter(id=server_id, store_id=merchant_id).first()
                     if obj:
-                        from products.deletion import protect_product_movements
-                        protect_product_movements(Product, obj, obj._state.db)
+                        from django.db.models.deletion import ProtectedError
+                        from products.deletion import protect_product_movements, product_deletion_message
+                        try:
+                            protect_product_movements(Product, obj, obj._state.db)
+                        except ProtectedError as error:
+                            raise ValueError(product_deletion_message(error)) from error
                         for barcode in ProductBarcode.objects.filter(product_id=obj.id):
                             barcode._skip_mobile_delete_sync = True
                             barcode.delete()
                         obj._skip_mobile_delete_sync = True
                         obj.delete()
-                        applied.append({
-                            "entity": "product",
-                            "action": "deleted",
-                            "local_id": local_id,
-                            "server_id": server_id,
-                        })
+                    # A lost response must not strand an already-completed delete.
+                    # This is scoped to the store; another store's product is untouched.
+                    applied.append({
+                        "entity": "product",
+                        "action": "deleted",
+                        "local_id": local_id,
+                        "server_id": server_id,
+                    })
                 elif entity == "category":
                     obj = Category.objects.filter(id=server_id, store_id=merchant_id).first()
                     if obj:
