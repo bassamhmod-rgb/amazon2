@@ -20,12 +20,14 @@ class ConsignmentSyncTests(TestCase):
         self.customer = Customer.objects.create(store=self.store, name='Customer')
         self.product = Product.objects.create(store=self.store, name='Phone', price=110, stock=0)
 
-    def push(self, local_id, kind, amount, imei=None, server_id=None, client='consignment-test', base='USD', rate=1, quantity=1, batch=None, party=None, buy_cost=0):
+    def push(self, local_id, kind, amount, imei=None, server_id=None, client='consignment-test', base='USD', rate=1, quantity=1, batch=None, party=None, buy_cost=0, devices=None, ownership='owned'):
         base_amount = amount if base == 'USD' else amount * rate
         money = lambda values: json.dumps({'version': 1, 'currency': 'USD', 'values': values})
         line_input = json.loads(money({'price': str(amount), 'quantity': '1', 'total': str(amount)}))
         if imei:
             line_input['device'] = {'imei': imei, 'ownership': 'consignment'}
+        if devices:
+            line_input['device'] = {'imei': devices[0]['imei'], 'ownership': ownership, 'units': devices}
         if batch is not None:
             line_input['consignment'] = batch
         line_input['values']['total'] = str(amount * quantity)
@@ -47,6 +49,49 @@ class ConsignmentSyncTests(TestCase):
 
     def balance(self):
         return float(PartyFxState.objects.get(store=self.store, party_kind='supplier', party_id=self.supplier.pk).snapshot['base_balance'])
+
+    def test_grouped_owned_devices_sync_history_cost_and_retry(self):
+        devices = [{'imei': '111111111111111', 'imei2': '111111111111112', 'ownership': 'owned'},
+                   {'imei': '222222222222222', 'ownership': 'owned'}]
+        receipt = self.push(501, 'purchase', 100, quantity=2, devices=devices)
+        self.assertEqual(receipt.status_code, 200, receipt.data)
+        sold = self.push(502, 'sale', 120, quantity=2, devices=devices)
+        self.assertEqual(sold.status_code, 200, sold.data)
+        sale_id = sold.data['applied'][0]['server_order_id']
+        line = Order.objects.get(pk=sale_id).items.get()
+        self.assertEqual(float(line.buy_price), 100)
+        self.assertEqual(float(line.quantity), 2)
+        retried = self.push(502, 'sale', 120, server_id=sale_id, quantity=2, devices=devices)
+        self.assertEqual(retried.status_code, 200, retried.data)
+        from orders.consignment import stock_snapshot
+        stock = stock_snapshot(self.store)
+        self.assertEqual(len(stock), 2)
+        self.assertEqual([e['kind'] for e in stock[0]['history']], ['purchase', 'sale'])
+        conflict = self.push(503, 'sale', 120, quantity=2, devices=devices, client='another-pos')
+        self.assertEqual(conflict.status_code, 409, conflict.data)
+        self.assertEqual(Order.objects.filter(store=self.store).count(), 2)
+
+    def test_grouped_consignment_and_alias_collision_roll_back(self):
+        devices = [{'imei': '111111111111111', 'imei2': '111111111111112', 'ownership': 'consignment'},
+                   {'imei': '222222222222222', 'ownership': 'consignment'}]
+        receipt = self.push(601, 'purchase', 100, quantity=2, devices=devices, ownership='consignment')
+        self.assertEqual(receipt.status_code, 200, receipt.data)
+        self.assertEqual(self.balance(), 0)
+        sold = self.push(602, 'sale', 120, quantity=2, devices=devices, ownership='consignment')
+        self.assertEqual(sold.status_code, 200, sold.data)
+        self.assertEqual(self.balance(), 200)
+        duplicate = self.push(603, 'purchase', 100, imei='111111111111112')
+        self.assertEqual(duplicate.status_code, 409, duplicate.data)
+        self.assertEqual(self.balance(), 200)
+
+    def test_tracking_product_requires_numbers_without_reinterpreting_history(self):
+        historic = self.push(701, 'purchase', 100)
+        self.assertEqual(historic.status_code, 200, historic.data)
+        self.product.input_data = json.dumps({'version': 1, 'currency': 'USD', 'values': {'imei_tracking': '1'}})
+        self.product.save(update_fields=['input_data'])
+        rejected = self.push(702, 'sale', 120)
+        self.assertEqual(rejected.status_code, 409, rejected.data)
+        self.assertEqual(Order.objects.filter(store=self.store).count(), 1)
 
     def test_quantity_batches_sync_retry_partial_returns_inventory_and_conflicting_pos(self):
         result = self.push(10, 'purchase', 3, quantity=20,

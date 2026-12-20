@@ -5,6 +5,7 @@ transaction boundary apply to devices too. Ordinary invoices have no device key.
 """
 import json
 from decimal import Decimal
+from .device_units import units, expand
 
 KEY = 'device'
 LEDGER = 'device_ledger'
@@ -29,6 +30,7 @@ def device(raw):
         raise ConsignmentConflict('IMEI must contain 15 digits')
     if value.get('ownership') not in ('owned', 'consignment'):
         raise ConsignmentConflict('Invalid device ownership')
+    units(value)
     return value
 
 
@@ -56,7 +58,7 @@ def replay(orders):
         if order.document_kind != 1 or order.status not in ('confirmed', 'completed'):
             continue
         lines = list(order.items.all())
-        for line in lines:
+        for line in (item for original in lines for item in expand(original)):
             fact = device(line.input_data)
             if fact is None:
                 product_id = line.product_id
@@ -74,12 +76,12 @@ def replay(orders):
             imei = fact['imei']
             kind = order.transaction_type
             if kind == 'purchase':
-                if imei in receipts:
+                if any(number and any(number in (u['imei'], u.get('imei2')) for u in receipts.values()) for number in (imei, fact.get('imei2'))):
                     raise ConsignmentConflict('IMEI already received: ' + imei)
                 if fact['ownership'] == 'consignment' and not order.supplier_id:
                     raise ConsignmentConflict('Consignment requires a supplier')
                 cost, currency = native_cost(line, order)
-                source = dict(imei=imei, ownership=fact['ownership'],
+                source = dict(imei=imei, imei2=fact.get('imei2'), history=[], ownership=fact['ownership'],
                     supplier_server_id=order.supplier_id, product_id=line.product_id,
                     cost=str(cost), currency=currency,
                     base_cost=str(line.price), base_currency=order.base_currency,
@@ -93,7 +95,7 @@ def replay(orders):
                 source = stock[imei]
                 if line.product_id != source['product_id']:
                     raise ConsignmentConflict('IMEI belongs to another product')
-                if fact['ownership'] != source['ownership']:
+                if fact['ownership'] != source['ownership'] or (fact.get('imei2') and fact['imei2'] != source.get('imei2')):
                     raise ConsignmentConflict('Device ownership does not match receipt')
                 if fact.get('cost') is not None and abs(Decimal(str(fact['cost'])) - Decimal(source['cost'])) > Decimal('0.00000001'):
                     raise ConsignmentConflict('A device receipt cost cannot change underneath an existing sale')
@@ -115,6 +117,15 @@ def replay(orders):
                     source['warehouse_id'] = line.warehouse_id or order.warehouse_id
                 else:
                     raise ConsignmentConflict('Unsupported device transaction')
+            source.setdefault('history', []).append(dict(
+                order_id=order.pk, number=getattr(order, 'accounting_invoice_number', None) or order.pk,
+                date=order.created_at.isoformat(), kind=kind,
+                customer_server_id=getattr(order, 'customer_id', None),
+                supplier_server_id=order.supplier_id,
+                customer_name=getattr(getattr(order, 'customer', None), 'name', None),
+                supplier_name=getattr(getattr(order, 'supplier', None), 'name', None),
+                price=str(native_cost(line, order)[0]), currency=native_cost(line, order)[1],
+                warehouse_id=line.warehouse_id or order.warehouse_id))
             if source['ownership'] != 'consignment':
                 continue
             if order.discount or order.shipping_cost:
@@ -219,13 +230,17 @@ def refresh(store):
             fact = device(line.input_data)
             if fact is None:
                 continue
-            source = stock[fact['imei']]
-            cost = Decimal(source['cost'])
-            if source['ownership'] == 'owned' and source['base_currency'] == order.base_currency:
-                cost = Decimal(source['base_cost'])
-            elif source['currency'] != order.base_currency:
-                rate = Decimal(str(order.exchange_rate or 1))
-                cost = cost / rate if order.base_currency == 'USD' else cost * rate
+            costs = []
+            for item in expand(line):
+                source = stock[device(item.input_data)['imei']]
+                cost = Decimal(source['cost'])
+                if source['ownership'] == 'owned' and source['base_currency'] == order.base_currency:
+                    cost = Decimal(source['base_cost'])
+                elif source['currency'] != order.base_currency:
+                    rate = Decimal(str(order.exchange_rate or 1))
+                    cost = cost / rate if order.base_currency == 'USD' else cost * rate
+                costs.append(cost)
+            cost = sum(costs) / len(costs)
             if line.buy_price != cost:
                 line.buy_price = cost
                 line.save(update_fields=['buy_price', 'mobile_update_time'])

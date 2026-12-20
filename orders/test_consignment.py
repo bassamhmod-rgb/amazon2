@@ -17,6 +17,61 @@ def invoice(pk, kind, imei=None, price=100, ownership='consignment', supplier=7)
 
 
 class ConsignmentReplayTests(unittest.TestCase):
+    def grouped(self, pk, kind, numbers, price=100, ownership='owned'):
+        order = invoice(pk, kind, numbers[0][0], price, ownership)
+        line = order.items.all()[0]
+        entries = [dict(imei=first, ownership=ownership, **({'imei2': second} if second else {}))
+            for first, second in numbers]
+        line.input_data = json.dumps({'device': dict(imei=entries[0]['imei'], ownership=ownership, units=entries),
+            'currency': 'USD', 'values': {'total': str(price * len(entries))}})
+        line.quantity = D(len(entries))
+        return order
+
+    def test_grouped_owned_purchase_sale_and_history(self):
+        numbers = [('111111111111111', '111111111111112'), ('222222222222221', None)]
+        purchase = self.grouped(1, 'purchase', numbers)
+        sale = self.grouped(2, 'sale', numbers, 120)
+        stock, effects = replay([purchase, sale])
+        self.assertEqual(len(stock), 2)
+        self.assertEqual(effects, {})
+        self.assertEqual(stock[numbers[0][0]]['imei2'], numbers[0][1])
+        self.assertEqual([e['kind'] for e in stock[numbers[0][0]]['history']], ['purchase', 'sale'])
+        self.assertEqual(stock[numbers[1][0]]['cost'], '100')
+        self.assertEqual(purchase.items.all()[0].quantity, D(2))
+
+    def test_grouped_consignment_offsets_all_units_once(self):
+        numbers = [('111111111111111', None), ('222222222222222', None)]
+        purchase = self.grouped(1, 'purchase', numbers, ownership='consignment')
+        sale = self.grouped(2, 'sale', numbers, 120, ownership='consignment')
+        returned = self.grouped(3, 'sale_return', numbers, 120, ownership='consignment')
+        stock, effects = replay([purchase, sale, returned])
+        self.assertEqual([effects[pk][(7, 'USD')] for pk in [1, 2, 3]], [D(-200), D(200), D(-200)])
+        self.assertTrue(all(u['available'] for u in stock.values()))
+
+    def test_imei2_cannot_be_received_as_another_device(self):
+        purchase = self.grouped(1, 'purchase', [('111111111111111', '111111111111112')])
+        with self.assertRaisesRegex(ValueError, 'already received'):
+            replay([purchase, invoice(2, 'purchase', '111111111111112', ownership='owned')])
+
+    def test_group_count_duplicate_alias_and_malformed_rejected(self):
+        purchase = self.grouped(1, 'purchase', [('111111111111111', None), ('222222222222222', None)])
+        purchase.items.all()[0].quantity = D(3)
+        with self.assertRaisesRegex(ValueError, 'count'):
+            replay([purchase])
+        for numbers in [[('111111111111111', '111111111111111')],
+                        [('111111111111111', None), ('111111111111111', None)],
+                        [('bad', None)]]:
+            with self.assertRaises(ValueError):
+                replay([self.grouped(1, 'purchase', numbers)])
+
+    def test_multi_sale_can_use_devices_from_different_cost_receipts(self):
+        a = invoice(1, 'purchase', '111111111111111', 90, ownership='owned')
+        b = invoice(2, 'purchase', '222222222222222', 110, ownership='owned')
+        sale = self.grouped(3, 'sale', [('111111111111111', None), ('222222222222222', None)], 120)
+        stock, _ = replay([a, b, sale])
+        self.assertEqual([stock[n]['cost'] for n in stock], ['90', '110'])
+        with self.assertRaises(ValueError):
+            replay([a, b, sale, sale])
     def test_receipt_sale_return_and_supplier_return(self):
         imei = '123456789012345'
         receipt = invoice(1, 'purchase', imei)

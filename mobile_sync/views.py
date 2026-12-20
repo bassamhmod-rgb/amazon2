@@ -4438,6 +4438,8 @@ def orders_push(request):
                         "server_update_time": _mobile_time(order_item),
                     })
 
+                from orders.device_units import validate_invoice as validate_device_invoice
+                validate_device_invoice(order)
                 cashback_entry = _sync_mobile_invoice_cashback(store, order, customer)
                 # Snapshot the accepted version so its source need not download it again.
                 order.refresh_from_db()
