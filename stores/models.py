@@ -127,7 +127,7 @@ class Store(models.Model):
     exchange_rate = models.DecimalField(
         max_digits=12,
         decimal_places=2,
-        default=Decimal("0.00"),
+        default=Decimal("1.00"),
         help_text="سعر صرف الدولار مقابل الليرة السورية (1 USD = ? SYP)"
     )
     # UTC epoch milliseconds; independent of unrelated store edits.

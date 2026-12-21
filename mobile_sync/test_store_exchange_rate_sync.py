@@ -16,6 +16,31 @@ class StoreExchangeRateSyncTests(TestCase):
             licensed_device_id="permanent-device")
         Store.objects.filter(pk=self.store.pk).update(exchange_rate_updated_at=2000)
 
+    def test_new_store_defaults_to_usable_rate(self):
+        store = Store.objects.create(owner=User.objects.create_user(username="new-rate-owner"), name="New", slug="new-rate-shop")
+        store.refresh_from_db()
+        self.assertEqual(store.exchange_rate, Decimal("1.00"))
+        response = store_currency_settings(APIRequestFactory().get("/", {"merchant_id": store.pk}))
+        self.assertEqual(response.data["exchange_rate"], 1)
+
+    def test_zero_rate_migration_preserves_real_rates_and_accepts_device_rate(self):
+        from importlib import import_module
+        from types import SimpleNamespace
+        from django.apps import apps
+        from django.db import connection
+        migration = import_module("stores.migrations.0041_store_exchange_rate_default_one")
+        other = Store.objects.create(owner=User.objects.create_user(username="other-rate-owner"), name="Other", slug="other-rate-shop", exchange_rate=250)
+        old_timestamp = other.exchange_rate_updated_at
+        Store.objects.filter(pk=self.store.pk).update(exchange_rate=0, exchange_rate_updated_at=9999)
+        migration.replace_unset_rates(apps, SimpleNamespace(connection=connection))
+        self.store.refresh_from_db()
+        other.refresh_from_db()
+        self.assertEqual(self.store.exchange_rate, 1)
+        self.assertEqual(self.store.exchange_rate_updated_at, 0)
+        self.assertEqual(other.exchange_rate, 250)
+        self.assertEqual(other.exchange_rate_updated_at, old_timestamp)
+        self.assertEqual(self.sync(timestamp=100).data["exchange_rate"], 300)
+
     def sync(self, rate=300, timestamp=3000, **extra):
         payload = dict(merchant_id=self.store.pk, device_id="permanent-device",
                        base_currency="SYP", exchange_rate=rate,
