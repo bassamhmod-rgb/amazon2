@@ -3,6 +3,8 @@ from .models import Store, TrialDevice, Warehouse, WarehouseTransfer, WarehouseT
 
 @admin.register(Store)
 class StoreAdmin(admin.ModelAdmin):
+    delete_confirmation_template = "admin/stores/store/delete_confirmation.html"
+    delete_selected_confirmation_template = "admin/stores/store/delete_selected_confirmation.html"
     list_display = (
         "name",
         "owner",

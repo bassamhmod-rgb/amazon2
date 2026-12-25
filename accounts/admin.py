@@ -107,6 +107,23 @@ class AppUpdateAdmin(admin.ModelAdmin):
 
 @admin.register(StoreUser)
 class StoreUserAdmin(admin.ModelAdmin):
+    delete_confirmation_template = "admin/accounts/storeuser/delete_confirmation.html"
+    delete_selected_confirmation_template = "admin/accounts/storeuser/delete_selected_confirmation.html"
     list_display = ("name", "store", "identifier", "warehouse", "is_active", "sync_device_id", "update_time", "access_id")
     search_fields = ("name", "identifier", "sync_device_id", "store__name", "warehouse__name")
     list_filter = ("store", "warehouse", "is_active")
+
+    def get_deleted_objects(self, objs, request):
+        from dashboard.store_user_deletion import has_store_documents
+        users = list(objs)
+        result, counts, perms, protected = super().get_deleted_objects(users, request)
+        for user in users:
+            if user.is_owner:
+                protected.append("لا يمكن حذف ملف مالك المتجر منفردًا؛ راجع حساب المالك والمتاجر المرتبطة به من إدارة الحسابات.")
+            elif has_store_documents(user):
+                protected.append(f"المستخدم {user.name} مرتبط بمستندات؛ عطّله بدل حذفه.")
+        return result, counts, perms, protected
+
+
+from .deletion_admin import register_linked_user_admin
+register_linked_user_admin()

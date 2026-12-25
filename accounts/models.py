@@ -240,12 +240,25 @@ class StoreUser(models.Model):
         sync_identifier = not self._state.adding and (update_fields is None or "identifier" in update_fields)
         _touch_update_time(self, kwargs)
         _touch_mobile_update_time(self, kwargs)
+        previous_auth = None
         with transaction.atomic():
+            if not self._state.adding:
+                previous_auth = StoreUser.objects.select_for_update().filter(
+                    pk=self.pk).values_list("auth_user_id", flat=True).first()
+                # A stale instance must not erase a login created by an earlier
+                # save and allocate another account for the same employee.
+                if previous_auth and not self.auth_user_id:
+                    self.auth_user_id = previous_auth
+                if update_fields is not None and not {"auth_user", "auth_user_id"}.intersection(update_fields):
+                    self.auth_user_id = previous_auth
             super().save(*args, **kwargs)
             if self.auth_user_id:
                 self._sync_auth_user(sync_identifier=sync_identifier)
             else:
                 self._ensure_auth_user()
+            if previous_auth and previous_auth != self.auth_user_id:
+                from .account_lifecycle import retire_account_after_unlink
+                retire_account_after_unlink(previous_auth)
         return None
 
     @property

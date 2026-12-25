@@ -548,6 +548,11 @@ def store_user_delete(request, store_slug, user_id):
         obj = get_object_or_404(
             StoreUser.objects.select_for_update(), pk=user_id, store=store,
         )
+        if obj.is_owner:
+            messages.error(request,
+                "لا يمكن حذف ملف مالك المتجر من مستخدمي المتجر. حذف حساب المالك "
+                "قد يحذف متاجره ومستخدميها وبياناتها؛ يتم ذلك من إدارة الحسابات مع مراجعة الروابط.")
+            return redirect("dashboard:store_users_list", store_slug=store.slug)
         if has_store_documents(obj):
             messages.error(request,
                 "لا يمكن حذف المستخدم لأنه مرتبط بفواتير أو مستندات في المتجر. "
@@ -3429,6 +3434,7 @@ def allow_mobile_resend(request, store_slug):
 
 
 def _perform_store_reset(request, store):
+    from accounts.account_lifecycle import allow_store_account_reset
     products_count = Product.objects.filter(store=store).count()
 
     password = (request.POST.get("reset_password") or "").strip()
@@ -3448,7 +3454,7 @@ def _perform_store_reset(request, store):
         # Remove pending delete-log records for rows cleared by store reset.
         _delete_reset_sync_rows(store, main_warehouse_id)
 
-        with _store_reset_delete_logging_disabled():
+        with _store_reset_delete_logging_disabled(), allow_store_account_reset(store.pk):
             # Payroll payments protect their employee; delete children first.
             SalaryPayment.objects.filter(store=store).delete()
             SalaryPaymentVoucher.objects.filter(store=store).delete()

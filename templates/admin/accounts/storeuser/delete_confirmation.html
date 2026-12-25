@@ -1,0 +1,5 @@
+{% extends "admin/delete_confirmation.html" %}
+{% block content %}
+  {% include "admin/accounts/profile_deletion_impact.html" %}
+  {{ block.super }}
+{% endblock %}
