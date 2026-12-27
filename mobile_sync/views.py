@@ -4574,7 +4574,30 @@ def orders_push(request):
         return Response({"detail": str(exc), "code": "order_identity_collision",
                          "conflict": exc.conflict}, status=409)
     except ConsignmentConflict as exc:
-        return Response({"detail": str(exc), "code": "device_conflict"}, status=409)
+        detail = str(exc)
+        conflict = exc.conflict
+        if conflict and conflict.get('invoices'):
+            uploaded = {entry['server_order_id']: entry['local_order_id']
+                        for entry in applied if entry.get('server_order_id')}
+            invoices = []
+            for invoice in conflict['invoices']:
+                reference = dict(invoice)
+                local_id = uploaded.get(invoice['server_order_id'])
+                if local_id is not None:
+                    reference['local_order_id'] = local_id
+                    reference['location'] = 'local'
+                    label = f'فاتورة الشراء المحلية رقم {local_id} (الجاري رفعها)'
+                else:
+                    reference['location'] = 'server'
+                    label = f'فاتورة الشراء رقم {invoice["number"]} في السيرفر (معرّف {invoice["server_order_id"]})'
+                invoices.append((reference, label))
+            detail = (f'تعذّر رفع الفواتير: الآيمي {conflict["imei"]} مكرر بين '
+                      + ' و'.join(label for _, label in invoices)
+                      + '. راجع أرقام الأجهزة في الفاتورة المحلية والبيع المرتبط بها. '
+                      + 'لم تُعتمد دفعة الرفع؛ لم تُحفظ فاتورة جديدة في السيرفر.')
+            conflict = dict(conflict, invoices=[reference for reference, _ in invoices])
+        return Response({"detail": detail, "code": "device_conflict",
+                         "conflict": conflict}, status=409)
     except Exception as exc:
         return Response({"detail": str(exc)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 

@@ -12,7 +12,9 @@ LEDGER = 'device_ledger'
 
 
 class ConsignmentConflict(ValueError):
-    pass
+    def __init__(self, message, conflict=None):
+        super().__init__(message)
+        self.conflict = conflict
 
 
 def data(raw):
@@ -76,8 +78,24 @@ def replay(orders):
             imei = fact['imei']
             kind = order.transaction_type
             if kind == 'purchase':
-                if any(number and any(number in (u['imei'], u.get('imei2')) for u in receipts.values()) for number in (imei, fact.get('imei2'))):
-                    raise ConsignmentConflict('IMEI already received: ' + imei)
+                previous = next((u for u in receipts.values()
+                    if any(number and number in (u['imei'], u.get('imei2'))
+                           for number in (imei, fact.get('imei2')))), None)
+                if previous is not None:
+                    raise ConsignmentConflict(
+                        'IMEI already received: ' + imei
+                        + ' — الرقم مسجل في فاتورة شراء رقم '
+                        + str(previous['history'][0]['number'])
+                        + ' (معرّف ' + str(previous['receipt_id']) + ')'
+                        + '، ويتكرر في فاتورة شراء رقم '
+                        + str(getattr(order, 'accounting_invoice_number', None) or order.pk)
+                        + ' (معرّف ' + str(order.pk) + ').'
+                        + ' راجع الفاتورتين وأرقام الأجهزة؛ قد يكون التكرار ضمن الفاتورة نفسها.',
+                        conflict={'imei': imei, 'invoices': [
+                            {'server_order_id': previous['receipt_id'],
+                             'number': previous['history'][0]['number']},
+                            {'server_order_id': order.pk,
+                             'number': getattr(order, 'accounting_invoice_number', None) or order.pk}]})
                 if fact['ownership'] == 'consignment' and not order.supplier_id:
                     raise ConsignmentConflict('Consignment requires a supplier')
                 cost, currency = native_cost(line, order)

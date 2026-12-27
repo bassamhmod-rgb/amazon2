@@ -53,6 +53,14 @@ class ConsignmentReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'already received'):
             replay([purchase, invoice(2, 'purchase', '111111111111112', ownership='owned')])
 
+    def test_duplicate_receipt_identifies_both_invoices(self):
+        first = invoice(17, 'purchase', '111111111111111', ownership='owned')
+        second = invoice(29, 'purchase', '111111111111111', ownership='owned')
+        first.accounting_invoice_number = 101
+        second.accounting_invoice_number = 202
+        with self.assertRaisesRegex(ValueError, r'101.*17.*202.*29'):
+            replay([first, second])
+
     def test_group_count_duplicate_alias_and_malformed_rejected(self):
         purchase = self.grouped(1, 'purchase', [('111111111111111', None), ('222222222222222', None)])
         purchase.items.all()[0].quantity = D(3)

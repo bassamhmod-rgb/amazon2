@@ -12,6 +12,32 @@ from django.urls import reverse
 
 
 class ConsignmentSyncTests(TestCase):
+    def test_duplicate_imei_reports_local_invoice_and_existing_server_invoice(self):
+        devices = [{'imei': '111111111111111', 'ownership': 'owned'}]
+        first = self.push(901, 'purchase', 100, devices=devices)
+        self.assertEqual(first.status_code, 200, first.data)
+        existing = first.data['applied'][0]['server_order_id']
+        duplicate = self.push(902, 'purchase', 100, devices=devices, client='other-pos')
+        self.assertEqual(duplicate.status_code, 409, duplicate.data)
+        self.assertIn('المحلية رقم 902', duplicate.data['detail'])
+        self.assertIn('في السيرفر', duplicate.data['detail'])
+        self.assertNotIn('IMEI already received', duplicate.data['detail'])
+        references = duplicate.data['conflict']['invoices']
+        self.assertEqual([x['local_order_id'] for x in references if x['location'] == 'local'], [902])
+        self.assertEqual([x['server_order_id'] for x in references if x['location'] == 'server'], [existing])
+        self.assertEqual(Order.objects.filter(store=self.store).count(), 1)
+
+    def test_grouped_purchase_retry_does_not_receive_devices_twice(self):
+        devices = [{'imei': '111111111111111', 'ownership': 'owned'}]
+        first = self.push(801, 'purchase', 100, devices=devices)
+        self.assertEqual(first.status_code, 200, first.data)
+        server_id = first.data['applied'][0]['server_order_id']
+        for known_id in (None, server_id):
+            retry = self.push(801, 'purchase', 100, devices=devices, server_id=known_id)
+            self.assertEqual(retry.status_code, 200, retry.data)
+            self.assertEqual(retry.data['applied'][0]['server_order_id'], server_id)
+        self.assertEqual(Order.objects.filter(store=self.store).count(), 1)
+
     def setUp(self):
         owner = User.objects.create_user(username='consignment-test')
         self.store = Store.objects.create(owner=owner, name='Test', slug='consignment-test', pricing_currency='USD')
