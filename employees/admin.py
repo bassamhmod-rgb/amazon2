@@ -34,11 +34,12 @@ class EmployeePayPeriodAdmin(admin.ModelAdmin):
 class SalaryPaymentInline(admin.TabularInline):
     model = SalaryPayment
     extra = 1
-    readonly_fields = ("net_amount", "advance_remaining")
+    readonly_fields = ("net_amount", "advance_remaining", "historical_exchange_rate", "payment_data")
 
 
 @admin.register(Employee)
 class EmployeeAdmin(admin.ModelAdmin):
+    readonly_fields = ("historical_exchange_rate",)
     list_display = ("name", "store", "department", "job_title", "pay_period", "salary", "is_active")
     list_filter = ("store", "department", "job_title", "pay_period", "is_active")
     search_fields = ("name", "national_id", "mobile")
@@ -57,4 +58,4 @@ class SalaryPaymentAdmin(admin.ModelAdmin):
     list_display = ("employee", "voucher", "date", "salary", "extra_amount", "discount_amount", "net_amount", "is_received")
     list_filter = ("store", "date", "is_received")
     search_fields = ("employee__name", "voucher__description", "notes")
-    readonly_fields = ("net_amount", "advance_remaining")
+    readonly_fields = ("net_amount", "advance_remaining", "historical_exchange_rate", "payment_data")

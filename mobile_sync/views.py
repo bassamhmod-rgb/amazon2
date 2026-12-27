@@ -55,7 +55,7 @@ from stores.models import (
     WarehouseTransferItem,
 )
 from django.db import IntegrityError, transaction
-from django.db.models import Prefetch, Q, Count, OuterRef, Subquery
+from django.db.models import Prefetch, Q, Count, OuterRef, Subquery, F
 
 
 STORE_WEB_LOGIN_SIGNER_SALT = "mobile_sync.store_web_login"
@@ -531,9 +531,40 @@ def _currency_sync_fields(payload, names):
                 raise ValueError("Unsupported currency: " + value)
         else:
             value = float(value)
-            if not math.isfinite(value) or (name == "exchange_rate" and value <= 0):
+            if not math.isfinite(value) or (name.endswith("exchange_rate") and value <= 0):
                 raise ValueError("Invalid currency value: " + name)
         result[name] = value
+    return result
+
+
+def _create_payroll_asset_sync_row(model, store, fields):
+    obj = model(store=store, **fields)
+    obj._currency_from_sync = True
+    try:
+        obj.save()
+    finally:
+        obj._currency_from_sync = False
+    return obj
+
+
+def _historical_rate_sync_fields(payload):
+    if "historical_exchange_rate" not in payload:
+        return {}
+    if payload["historical_exchange_rate"] in (None, ""):
+        return {"historical_exchange_rate": None}
+    return _currency_sync_fields(payload, ("historical_exchange_rate",))
+
+
+def _payroll_asset_payment_sync_fields(payload, obj, fields, monetary_fields):
+    from dashboard.currency_conversion import payroll_asset_payment
+    result = {}
+    if "payment_data" in payload:
+        result["payment_data"] = payroll_asset_payment(payload["payment_data"])
+    elif obj is not None and any(getattr(obj, name) != fields[name] for name in monetary_fields):
+        # An older client edited amounts without native-payment evidence.
+        result["payment_data"] = None
+        if "historical_exchange_rate" not in payload:
+            result["historical_exchange_rate"] = None
     return result
 
 
@@ -566,6 +597,8 @@ def _serialize_fixed_asset(asset):
         "id": asset.id,
         "name": asset.name,
         "value": float(asset.value or 0),
+        "historical_exchange_rate": float(asset.historical_exchange_rate) if asset.historical_exchange_rate is not None else None,
+        "payment_data": asset.payment_data,
         "existed_before_program": asset.existed_before_program,
         "access_id": asset.access_id,
         "update_time": _mobile_time(asset),
@@ -1423,11 +1456,14 @@ def _apply_employee_change(store, payload, server_id=None):
         "is_active": _to_bool(payload.get("is_active"), True),
         "mobile_update_time": now_minute,
     }
+    fields.update(_historical_rate_sync_fields(payload))
+    if obj is not None and "historical_exchange_rate" not in payload and obj.salary != fields['salary']:
+        fields['historical_exchange_rate'] = None
     if obj:
         Employee.objects.filter(id=obj.id, store=store).update(**fields)
         obj.refresh_from_db()
         return obj, "updated"
-    return Employee.objects.create(store=store, **fields), "created"
+    return _create_payroll_asset_sync_row(Employee, store, fields), "created"
 
 
 @apply_attributed('salary_voucher')
@@ -1486,11 +1522,14 @@ def _apply_salary_payment_change(store, payload, server_id=None):
         "is_received": _to_bool(payload.get("is_received"), False),
         "mobile_update_time": now_minute,
     }
+    fields.update(_historical_rate_sync_fields(payload))
+    fields.update(_payroll_asset_payment_sync_fields(payload, obj, fields,
+        ("salary", "extra_amount", "discount_amount", "advance_amount", "advance_installment_deduction", "is_received")))
     if obj:
         SalaryPayment.objects.filter(id=obj.id, store=store).update(**fields)
         obj.refresh_from_db()
         return obj, "updated"
-    return SalaryPayment.objects.create(store=store, **fields), "created"
+    return _create_payroll_asset_sync_row(SalaryPayment, store, fields), "created"
 
 
 def _apply_warehouse_change(store, payload, server_id=None):
@@ -1917,6 +1956,9 @@ def _apply_fixed_asset_change(store, payload, server_id=None):
         "existed_before_program": _to_bool(payload.get("existed_before_program"), True),
         "mobile_update_time": now_minute,
     }
+    update_fields.update(_historical_rate_sync_fields(payload))
+    update_fields.update(_payroll_asset_payment_sync_fields(payload, obj, update_fields,
+        ("value", "existed_before_program")))
     if access_id is not None:
         update_fields["access_id"] = access_id
 
@@ -1925,7 +1967,7 @@ def _apply_fixed_asset_change(store, payload, server_id=None):
         obj.refresh_from_db()
         return obj, "updated"
 
-    obj = FixedAsset.objects.create(store=store, **update_fields)
+    obj = _create_payroll_asset_sync_row(FixedAsset, store, update_fields)
     return obj, "created"
 
 
@@ -2174,6 +2216,8 @@ def fixed_assets_pull(request):
             "id",
             "name",
             "value",
+            "historical_exchange_rate",
+            "payment_data",
             "existed_before_program",
             "access_id",
             "update_time",
@@ -2243,6 +2287,7 @@ def _serialize_employee(row):
         "job_title_id": row.job_title_id,
         "pay_period_id": row.pay_period_id,
         "salary": _to_float(row.salary),
+        "historical_exchange_rate": float(row.historical_exchange_rate) if row.historical_exchange_rate is not None else None,
         "work_hours": row.work_hours or "",
         "notes": row.notes or "",
         "is_active": row.is_active,
@@ -2271,6 +2316,8 @@ def _serialize_salary_payment(row):
         "voucher_id": row.voucher_id,
         "employee_id": row.employee_id,
         "salary": _to_float(row.salary),
+        "historical_exchange_rate": float(row.historical_exchange_rate) if row.historical_exchange_rate is not None else None,
+        "payment_data": row.payment_data,
         "extra_amount": _to_float(row.extra_amount),
         "discount_amount": _to_float(row.discount_amount),
         "advance_amount": _to_float(row.advance_amount),
@@ -2333,6 +2380,7 @@ def employees_pull(request):
             "job_title_id",
             "pay_period_id",
             "salary",
+            "historical_exchange_rate",
             "work_hours",
             "notes",
             "is_active",
@@ -2366,6 +2414,8 @@ def salary_payments_pull(request):
             "voucher_id",
             "employee_id",
             "salary",
+            "historical_exchange_rate",
+            "payment_data",
             "extra_amount",
             "discount_amount",
             "advance_amount",
@@ -2554,16 +2604,28 @@ def store_currency_settings(request):
             except (ValueError, TypeError, ArithmeticError):
                 return Response({"detail": "سعر الصرف أو وقت تعديله غير صالح."},
                                 status=status.HTTP_400_BAD_REQUEST)
-            places_raw = _request_value(request, "currency_decimal_places")
-            if places_raw is not None:
+            currency_options = {}
+            for field in ("currency_decimal_places", "currency_alt_decimal_places"):
+                places_raw = _request_value(request, field)
+                if places_raw is None:
+                    continue
                 try:
                     places = int(str(places_raw))
                     if not 0 <= places <= 6:
                         raise ValueError()
                 except (ValueError, TypeError):
                     return Response({"detail": "Invalid currency decimal places"}, status=400)
-                Store.objects.filter(pk=store.pk).update(currency_decimal_places=places)
-                store.currency_decimal_places = places
+                currency_options[field] = places
+            for field in ("currency_dual_enabled", "ask_invoice_input_currency", "currency_adjust_product_prices_default"):
+                value = _request_value(request, field)
+                if value is not None:
+                    if not isinstance(value, bool):
+                        return Response({"detail": "Invalid currency option"}, status=400)
+                    currency_options[field] = value
+            if currency_options:
+                Store.objects.filter(pk=store.pk).update(**currency_options)
+                for field, value in currency_options.items():
+                    setattr(store, field, value)
             # Equal/unknown timestamps use the store value, making retries stable.
             if updated_at > store.exchange_rate_updated_at:
                 Store.objects.filter(pk=store.pk).update(
@@ -2571,8 +2633,27 @@ def store_currency_settings(request):
                     update_time=_now_minute(), mobile_update_time=_now_minute())
                 store.exchange_rate = rate
                 store.exchange_rate_updated_at = updated_at
+        conversion = store.currency_conversion_audits.defer("previous_values").annotate(
+            record_version=F("previous_values__0__record_conversion_version"),
+            legacy_rate=F("previous_values__0__values__exchange_rate"),
+        ).order_by("-pk").first()
         return Response({
             "currency_decimal_places": store.currency_decimal_places,
+            "currency_alt_decimal_places": store.currency_alt_decimal_places,
+            "currency_dual_enabled": store.currency_dual_enabled,
+            "ask_invoice_input_currency": store.ask_invoice_input_currency,
+            "currency_adjust_product_prices_default": store.currency_adjust_product_prices_default,
+            "last_currency_conversion": None if conversion is None else {
+                "id": conversion.pk,
+                "from_currency": conversion.from_currency,
+                "to_currency": conversion.to_currency,
+                "confirmed_rate": str(conversion.confirmed_rate),
+                "use_saved_rates": conversion.use_saved_rates,
+                "payment_policy": conversion.payment_policy,
+                "record_conversion_version": conversion.record_version or 1,
+                "legacy_payroll_asset_rate": str(conversion.legacy_rate)
+                    if (conversion.record_version or 1) >= 2 else None,
+            },
             "base_currency": store.pricing_currency,
             "exchange_rate": float(store.exchange_rate or 0),
             "exchange_rate_updated_at": store.exchange_rate_updated_at,

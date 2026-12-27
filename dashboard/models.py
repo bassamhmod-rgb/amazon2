@@ -125,7 +125,9 @@ class FixedAsset(models.Model):
     access_id = models.BigIntegerField(blank=True, null=True)
     store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="fixed_assets")
     name = models.CharField(max_length=160)
-    value = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    value = models.DecimalField(max_digits=28, decimal_places=12, default=Decimal("0.00"))
+    historical_exchange_rate = models.DecimalField(max_digits=28, decimal_places=12, null=True, blank=True)
+    payment_data = models.JSONField(null=True, blank=True)
     existed_before_program = models.BooleanField(default=True)
     created_at = models.DateTimeField(default=timezone.now)
 
@@ -136,6 +138,8 @@ class FixedAsset(models.Model):
         return f"{self.store} - {self.name}"
 
     def save(self, *args, **kwargs):
+        from stores.payroll_currency import stamp_payroll_asset_currency
+        stamp_payroll_asset_currency(self, kwargs, "asset")
         _touch_update_time(self, kwargs)
         _touch_mobile_update_time(self, kwargs)
         return super().save(*args, **kwargs)

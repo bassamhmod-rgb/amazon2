@@ -124,6 +124,12 @@ class Store(models.Model):
     currency_decimal_places = models.PositiveSmallIntegerField(
         default=2, validators=[MinValueValidator(0), MaxValueValidator(6)],
     )
+    currency_alt_decimal_places = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(0), MaxValueValidator(6)],
+    )
+    currency_dual_enabled = models.BooleanField(null=True, blank=True)
+    ask_invoice_input_currency = models.BooleanField(null=True, blank=True)
+    currency_adjust_product_prices_default = models.BooleanField(null=True, blank=True)
     exchange_rate = models.DecimalField(
         max_digits=12,
         decimal_places=2,
@@ -255,6 +261,28 @@ class Store(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class StoreCurrencyConversionAudit(models.Model):
+    """Evidence for a completed store currency conversion."""
+    from django.core.serializers.json import DjangoJSONEncoder
+
+    store = models.ForeignKey(Store, on_delete=models.CASCADE, related_name="currency_conversion_audits")
+    created_at = models.DateTimeField(auto_now_add=True)
+    from_currency = models.CharField(max_length=3)
+    to_currency = models.CharField(max_length=3)
+    confirmed_rate = models.DecimalField(max_digits=12, decimal_places=2)
+    use_saved_rates = models.BooleanField()
+    payment_policy = models.CharField(max_length=12)
+    previous_values = models.JSONField(encoder=DjangoJSONEncoder)
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Currency conversion evidence cannot be edited")
+        return super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Currency conversion evidence cannot be deleted")
 
 
 class TrialDevice(models.Model):
@@ -467,8 +495,8 @@ class InventoryAdjustment(models.Model):
     registered_quantity = models.DecimalField(max_digits=12, decimal_places=3)
     actual_quantity = models.DecimalField(max_digits=12, decimal_places=3)
     difference_quantity = models.DecimalField(max_digits=12, decimal_places=3)
-    unit_cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
-    difference_value = models.DecimalField(max_digits=14, decimal_places=2, default=0)
+    unit_cost = models.DecimalField(max_digits=28, decimal_places=12, default=0)
+    difference_value = models.DecimalField(max_digits=28, decimal_places=12, default=0)
     reason = models.CharField(max_length=120, blank=True, default="")
     notes = models.TextField(blank=True, null=True)
     adjusted_at = models.DateTimeField(default=timezone.now)
@@ -494,7 +522,7 @@ class InventoryAdjustment(models.Model):
         _touch_update_time(self, kwargs)
         _touch_mobile_update_time(self, kwargs)
         qty_quant = Decimal("0.001")
-        money_quant = Decimal("0.01")
+        money_quant = Decimal("0.000000000001")
         self.registered_quantity = Decimal(self.registered_quantity).quantize(qty_quant, rounding=ROUND_HALF_UP)
         self.actual_quantity = Decimal(self.actual_quantity).quantize(qty_quant, rounding=ROUND_HALF_UP)
         self.unit_cost = Decimal(self.unit_cost or 0).quantize(money_quant, rounding=ROUND_HALF_UP)
@@ -533,7 +561,7 @@ class StockMovement(models.Model):
     )
     movement_type = models.CharField(max_length=40, choices=MOVEMENT_TYPES)
     quantity_change = models.DecimalField(max_digits=12, decimal_places=3)
-    unit_cost = models.DecimalField(max_digits=12, decimal_places=2, default=0)
+    unit_cost = models.DecimalField(max_digits=28, decimal_places=12, default=0)
     reference_type = models.CharField(max_length=80, blank=True, default="")
     reference_id = models.CharField(max_length=120, blank=True, default="")
     notes = models.TextField(blank=True, null=True)
@@ -571,7 +599,7 @@ class StockMovement(models.Model):
         _touch_update_time(self, kwargs)
         _touch_mobile_update_time(self, kwargs)
         qty_quant = Decimal("0.001")
-        money_quant = Decimal("0.01")
+        money_quant = Decimal("0.000000000001")
         self.quantity_change = Decimal(self.quantity_change).quantize(qty_quant, rounding=ROUND_HALF_UP)
         self.unit_cost = Decimal(self.unit_cost or 0).quantize(money_quant, rounding=ROUND_HALF_UP)
         self.full_clean()

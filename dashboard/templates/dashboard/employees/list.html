@@ -155,7 +155,7 @@
                         <td>{{ employee.department|default:"-" }}</td>
                         <td>{{ employee.job_title|default:"-" }}</td>
                         <td>{{ employee.pay_period|default:"-" }}</td>
-                        <td>{{ employee.salary|floatformat:2 }}</td>
+                        <td>{{ employee.salary|floatformat:store.currency_decimal_places }}</td>
                         <td>{{ employee.work_hours|default:"-" }}</td>
                         <td>
                             {% if employee.is_active %}

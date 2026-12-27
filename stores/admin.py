@@ -60,6 +60,13 @@ class StoreAdmin(admin.ModelAdmin):
         "access_id",
     )
 
+    def get_readonly_fields(self, request, obj=None):
+        readonly = list(super().get_readonly_fields(request, obj))
+        # Existing financial records must be converted through store settings.
+        if obj is not None and "pricing_currency" not in readonly:
+            readonly.append("pricing_currency")
+        return readonly
+
 
 @admin.register(Warehouse)
 class WarehouseAdmin(admin.ModelAdmin):

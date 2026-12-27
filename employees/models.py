@@ -135,7 +135,8 @@ class Employee(models.Model):
         blank=True,
         related_name="employees",
     )
-    salary = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    salary = models.DecimalField(max_digits=28, decimal_places=12, default=Decimal("0.00"))
+    historical_exchange_rate = models.DecimalField(max_digits=28, decimal_places=12, null=True, blank=True)
     work_hours = models.CharField(max_length=160, blank=True)
     notes = models.TextField(blank=True)
     is_active = models.BooleanField(default=True)
@@ -155,6 +156,8 @@ class Employee(models.Model):
         return self.name
 
     def save(self, *args, **kwargs):
+        from stores.payroll_currency import stamp_payroll_asset_currency
+        stamp_payroll_asset_currency(self, kwargs, "employee")
         _touch_update_time(self, kwargs)
         _touch_mobile_update_time(self, kwargs)
         return super().save(*args, **kwargs)
@@ -201,11 +204,13 @@ class SalaryPayment(models.Model):
         related_name="salary_payments",
     )
     employee = models.ForeignKey(Employee, on_delete=models.PROTECT, related_name="salary_payments")
-    salary = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
-    extra_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
-    discount_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
-    advance_amount = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
-    advance_installment_deduction = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal("0.00"))
+    salary = models.DecimalField(max_digits=28, decimal_places=12, default=Decimal("0.00"))
+    historical_exchange_rate = models.DecimalField(max_digits=28, decimal_places=12, null=True, blank=True)
+    payment_data = models.JSONField(null=True, blank=True)
+    extra_amount = models.DecimalField(max_digits=28, decimal_places=12, default=Decimal("0.00"))
+    discount_amount = models.DecimalField(max_digits=28, decimal_places=12, default=Decimal("0.00"))
+    advance_amount = models.DecimalField(max_digits=28, decimal_places=12, default=Decimal("0.00"))
+    advance_installment_deduction = models.DecimalField(max_digits=28, decimal_places=12, default=Decimal("0.00"))
     notes = models.TextField(blank=True)
     date = models.DateField(default=timezone.now)
     is_received = models.BooleanField(default=False)
@@ -243,6 +248,8 @@ class SalaryPayment(models.Model):
         return total_advances - paid_installments
 
     def save(self, *args, **kwargs):
+        from stores.payroll_currency import stamp_payroll_asset_currency
+        stamp_payroll_asset_currency(self, kwargs, "salary")
         _touch_update_time(self, kwargs)
         _touch_mobile_update_time(self, kwargs)
         if self.voucher_id and not self.store_id:

@@ -57,12 +57,12 @@
                         <td>{{ payment.employee }}</td>
                         <td>{{ payment.voucher.description }}</td>
                         <td>{{ payment.date|date:"Y-m-d" }}</td>
-                        <td>{{ payment.salary|floatformat:2 }}</td>
-                        <td>{{ payment.extra_amount|floatformat:2 }}</td>
-                        <td>{{ payment.discount_amount|floatformat:2 }}</td>
-                        <td>{{ payment.advance_amount|floatformat:2 }}</td>
-                        <td>{{ payment.advance_installment_deduction|floatformat:2 }}</td>
-                        <td>{{ payment.net_amount|floatformat:2 }}</td>
+                        <td>{{ payment.salary|floatformat:store.currency_decimal_places }}</td>
+                        <td>{{ payment.extra_amount|floatformat:store.currency_decimal_places }}</td>
+                        <td>{{ payment.discount_amount|floatformat:store.currency_decimal_places }}</td>
+                        <td>{{ payment.advance_amount|floatformat:store.currency_decimal_places }}</td>
+                        <td>{{ payment.advance_installment_deduction|floatformat:store.currency_decimal_places }}</td>
+                        <td>{{ payment.net_amount|floatformat:store.currency_decimal_places }}</td>
                         <td>{% if payment.is_received %}<span class="badge bg-success">نعم</span>{% else %}<span class="badge bg-secondary">لا</span>{% endif %}</td>
                         <td class="text-center"><a class="btn btn-sm btn-warning" href="{% url 'dashboard:salary_payment_update' store.slug payment.id %}">تعديل</a></td>
                     </tr>

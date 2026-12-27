@@ -38,7 +38,7 @@
                         <td>{{ voucher.description }}</td>
                         <td>{{ voucher.date|date:"Y-m-d" }}</td>
                         <td>{{ voucher.decision_number|default:"-" }}</td>
-                        <td>{{ voucher.total_amount|floatformat:2 }}</td>
+                        <td>{{ voucher.total_amount|floatformat:store.currency_decimal_places }}</td>
                         <td class="text-center">
                             <a class="btn btn-sm btn-outline-primary" href="{% url 'dashboard:salary_payments_list' store.slug %}?voucher={{ voucher.id }}">التقبيض</a>
                             <a class="btn btn-sm btn-warning" href="{% url 'dashboard:salary_voucher_update' store.slug voucher.id %}">تعديل</a>

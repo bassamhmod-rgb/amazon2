@@ -1,4 +1,5 @@
 from .input_money import prepare_order_input
+from .currency_conversion import CurrencyConversionError, execute_store_conversion
 from accounts.customer_notes import apply_customer_private_note
 from accounts.models import normalize_phone_number, customers_with_phone
 # -*- coding: utf-8 -*-
@@ -602,6 +603,7 @@ def employee_create(request, store_slug):
         if form.is_valid():
             employee = form.save(commit=False)
             employee.store = store
+            employee.historical_exchange_rate = store.exchange_rate if store.exchange_rate and store.exchange_rate > 0 else None
             employee.save()
             messages.success(request, "تم إضافة الموظف.")
             return redirect("dashboard:employees_list", store_slug=store.slug)
@@ -621,7 +623,10 @@ def employee_update(request, store_slug, employee_id):
     if request.method == "POST":
         form = EmployeeForm(request.POST, instance=employee, store=store)
         if form.is_valid():
-            form.save()
+            employee = form.save(commit=False)
+            if "salary" in form.changed_data:
+                employee.historical_exchange_rate = store.exchange_rate if store.exchange_rate and store.exchange_rate > 0 else None
+            employee.save()
             messages.success(request, "تم تعديل بيانات الموظف.")
             return redirect("dashboard:employees_list", store_slug=store.slug)
     else:
@@ -764,6 +769,7 @@ def salary_payment_create(request, store_slug):
         if form.is_valid():
             payment = form.save(commit=False)
             payment.store = store
+            payment.historical_exchange_rate = store.exchange_rate if store.exchange_rate and store.exchange_rate > 0 else None
             payment.save()
             messages.success(request, "تم إضافة تقبيض الراتب.")
             return redirect("dashboard:salary_payments_list", store_slug=store.slug)
@@ -788,7 +794,10 @@ def salary_payment_update(request, store_slug, payment_id):
     if request.method == "POST":
         form = SalaryPaymentForm(request.POST, instance=payment, store=store)
         if form.is_valid():
-            form.save()
+            payment = form.save(commit=False)
+            if set(form.changed_data) & {"salary", "extra_amount", "discount_amount", "advance_amount", "advance_installment_deduction"}:
+                payment.historical_exchange_rate = store.exchange_rate if store.exchange_rate and store.exchange_rate > 0 else None
+            payment.save()
             messages.success(request, "تم تعديل تقبيض الراتب.")
             return redirect("dashboard:salary_payments_list", store_slug=store.slug)
     else:
@@ -2492,6 +2501,8 @@ def fixed_assets_list(request, store_slug):
             if asset_id:
                 asset = get_object_or_404(FixedAsset, id=asset_id, store=store)
                 asset.name = name
+                if asset.value != value:
+                    asset.historical_exchange_rate = store.exchange_rate if store.exchange_rate and store.exchange_rate > 0 else None
                 asset.value = value
                 asset.existed_before_program = existed_before_program
                 asset.save()
@@ -2501,6 +2512,7 @@ def fixed_assets_list(request, store_slug):
                     store=store,
                     name=name,
                     value=value,
+                    historical_exchange_rate=store.exchange_rate if store.exchange_rate and store.exchange_rate > 0 else None,
                     existed_before_program=existed_before_program,
                 )
                 messages.success(request, "تمت إضافة الأصل.")
@@ -3137,6 +3149,7 @@ def delete_points_transaction(request, store_slug, transaction_id):
 @sensitive_post_parameters("current_password", "new_password", "confirmation")
 def store_settings(request, store_slug):
     store = get_object_or_404(Store, slug=store_slug)
+    original_pricing_currency = store.pricing_currency
 
     if request.user != store.owner:
         messages.error(request, "غير مسموح لك بالدخول إلى إعدادات هذا المتجر.")
@@ -3244,6 +3257,17 @@ def store_settings(request, store_slug):
             messages.error(request, "طريقة التسعير غير صحيحة.")
             return redirect(f"/dashboard/{store.slug}/settings/")
 
+        currency_changed = pricing_currency != original_pricing_currency
+        if currency_changed:
+            if request.POST.get("currency_conversion_confirm") != "1":
+                messages.error(request, "أكد إكمال المزامنة ومراجعة خيارات تحويل العملة قبل المتابعة.")
+                return redirect("dashboard:store_settings", store_slug=store_slug)
+            conversion_rates = request.POST.get("currency_conversion_rates")
+            conversion_policy = request.POST.get("currency_conversion_payment_policy")
+            if conversion_rates not in ("saved", "current") or conversion_policy not in ("preserve", "revalue"):
+                messages.error(request, "اختر طريقة أسعار المستندات وسياسة الدفعات لتحويل العملة.")
+                return redirect("dashboard:store_settings", store_slug=store_slug)
+
         try:
             places = int(request.POST.get("currency_decimal_places", store.currency_decimal_places))
             if not 0 <= places <= 6:
@@ -3259,7 +3283,7 @@ def store_settings(request, store_slug):
             except InvalidOperation:
                 messages.error(request, "سعر الصرف غير صحيح.")
                 return redirect(f"/dashboard/{store.slug}/settings/")
-            if exchange_rate <= 0:
+            if not exchange_rate.is_finite() or exchange_rate <= 0:
                 messages.error(request, "سعر الصرف يجب أن يكون أكبر من صفر.")
                 return redirect(f"/dashboard/{store.slug}/settings/")
             store.exchange_rate = exchange_rate
@@ -3282,6 +3306,9 @@ def store_settings(request, store_slug):
                            bool(account_data["new_password"] or account_data["confirmation"]))
         try:
             with transaction.atomic():
+                locked_store = Store.objects.select_for_update().get(pk=store.pk)
+                if locked_store.pricing_currency != original_pricing_currency:
+                    raise CurrencyConversionError("تغيرت عملة المتجر أثناء المراجعة؛ أعد المحاولة.")
                 if account_changed:
                     owner = User.objects.select_for_update().get(pk=store.owner_id)
                     account_form = OwnerAccountForm(account_data, owner=owner)
@@ -3291,9 +3318,20 @@ def store_settings(request, store_slug):
                                 messages.error(request, error)
                         return redirect("dashboard:store_settings", store_slug=store_slug)
                     save_owner_account(store, owner, account_form.cleaned_data)
+                if currency_changed:
+                    execute_store_conversion(store.pk, original_pricing_currency,
+                        pricing_currency, store.exchange_rate,
+                        conversion_rates == "saved", conversion_policy)
+                    converted_store = Store.objects.get(pk=store.pk)
+                    if locked_store.currency_alt_decimal_places is not None:
+                        store.currency_decimal_places = converted_store.currency_decimal_places
+                    store.currency_alt_decimal_places = converted_store.currency_alt_decimal_places
                 store.save()
                 if selected_ids is not None:
                     store.storefront_warehouses.set(selected_ids)
+        except CurrencyConversionError as error:
+            messages.error(request, str(error))
+            return redirect("dashboard:store_settings", store_slug=store_slug)
         except IntegrityError:
             messages.error(request, "تعذر حفظ التغييرات؛ اسم المستخدم أو اسم المتجر مستخدم مسبقاً.")
             return redirect("dashboard:store_settings", store_slug=store_slug)

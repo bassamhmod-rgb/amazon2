@@ -338,8 +338,8 @@ class Customer(models.Model):
 
     # ًں”¥ ط§ظ„ط±طµظٹط¯ ط§ظ„ط­ط§ظ„ظٹ ظ„ظ„ط¹ظ…ظٹظ„ (ظ…ط¨ظ„ط؛)
     balance = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
+        max_digits=28,
+        decimal_places=12,
         default=0,
         help_text="ط±طµظٹط¯ ط§ظ„ط¹ظ…ظٹظ„ ط§ظ„ط­ط§ظ„ظٹ (ظ…ظˆط¬ط¨: ط¹ظ„ظٹظ‡ / ط³ط§ظ„ط¨: ظ„ظ‡)"
     )
@@ -348,8 +348,8 @@ class Customer(models.Model):
     opening_balance_syp = models.DecimalField(max_digits=20, decimal_places=6, null=True, blank=True)
     opening_balance_usd = models.DecimalField(max_digits=20, decimal_places=6, null=True, blank=True)
     opening_balance = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
+        max_digits=28,
+        decimal_places=12,
         default=0,
         help_text="ط§ظ„ط±طµظٹط¯ ط§ظ„ط³ط§ط¨ظ‚ ط¨ظٹظ† ط§ظ„طھط§ط¬ط± ظˆط§ظ„ط¹ظ…ظٹظ„"
     )
@@ -459,16 +459,16 @@ class Supplier(models.Model):
     opening_balance_syp = models.DecimalField(max_digits=20, decimal_places=6, null=True, blank=True)
     opening_balance_usd = models.DecimalField(max_digits=20, decimal_places=6, null=True, blank=True)
     opening_balance = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
+        max_digits=28,
+        decimal_places=12,
         default=0,
         help_text="الرصيد السابق بين التاجر والمورّد"
     )
 
     # الرصيد الحالي للمورّد (مبلغ)
     balance = models.DecimalField(
-        max_digits=12,
-        decimal_places=2,
+        max_digits=28,
+        decimal_places=12,
         default=0,
         help_text="رصيد المورّد الحالي (موجب: له / سالب: عليه)"
     )

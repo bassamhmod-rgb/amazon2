@@ -112,11 +112,28 @@ class StoreExchangeRateSyncTests(TestCase):
         for invalid in (-1, 7, "2.5", True):
             self.assertEqual(self.sync(currency_decimal_places=invalid).status_code, 400)
 
+    def test_all_currency_options_round_trip_and_validate_before_writing(self):
+        options = dict(currency_decimal_places=0, currency_alt_decimal_places=3,
+                       currency_dual_enabled=True, ask_invoice_input_currency=True,
+                       currency_adjust_product_prices_default=False)
+        response = self.sync(**options)
+        self.assertEqual(response.status_code, 200)
+        for key, value in options.items():
+            self.assertEqual(response.data[key], value)
+        response = store_currency_settings(APIRequestFactory().get("/", {"merchant_id": self.store.pk}))
+        for key, value in options.items():
+            self.assertEqual(response.data[key], value)
+        self.assertEqual(self.sync(currency_decimal_places=5, currency_alt_decimal_places=7).status_code, 400)
+        self.assertEqual(self.sync(currency_dual_enabled="true").status_code, 400)
+        self.store.refresh_from_db()
+        self.assertEqual(self.store.currency_decimal_places, 0)
+
     def test_legacy_totals_are_rounded_before_mobile_sync(self):
         from types import SimpleNamespace
         from .views import _serialize_order_for_mobile
         order = SimpleNamespace(
             id=1, store=self.store, document_kind=2, input_data=None,
+            orderdocumentidentity=SimpleNamespace(key="legacy-rounding-test"),
             prefetched_mobile_items=[], customer_id=None, supplier_id=None,
             warehouse_id=None, created_by_store_user_id=None,
             amount=21.369999999999994, payment=21.369999999999994,
