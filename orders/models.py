@@ -420,6 +420,8 @@ class OrderItem(models.Model):
             selected = self.warehouse or self.order.warehouse
             if selected and selected.is_representative and selected.sales_from_main:
                 raise ValueError("لا يمكن إدخال بضاعة لمندوب البيع المباشر بفاتورة شراء.")
+        from products.variants import ensure_stock_product
+        ensure_stock_product(self.product if self.product_id else None)
         if not self.pk and self.representative_warehouse_id is None and self.order_id:
             selected = self.warehouse or self.order.warehouse
             if (self.order.transaction_type in ("sale", "sale_return") and selected

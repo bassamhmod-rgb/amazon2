@@ -454,6 +454,11 @@ class WarehouseTransferItem(models.Model):
         ordering = ["id"]
 
     def clean(self):
+        from products.variants import ensure_stock_product
+        try:
+            ensure_stock_product(self.product if self.product_id else None)
+        except ValueError as error:
+            raise ValidationError(str(error)) from error
         if self.quantity is not None and self.quantity <= 0:
             raise ValidationError({"quantity": "الكمية يجب أن تكون أكبر من صفر."})
         if self.unit_factor is not None and self.unit_factor <= 0:
@@ -513,6 +518,11 @@ class InventoryAdjustment(models.Model):
         ordering = ["-adjusted_at", "-id"]
 
     def clean(self):
+        from products.variants import ensure_stock_product
+        try:
+            ensure_stock_product(self.product if self.product_id else None)
+        except ValueError as error:
+            raise ValidationError(str(error)) from error
         if self.product_id and self.store_id and self.product.store_id != self.store_id:
             raise ValidationError("المنتج يجب أن يتبع نفس المتجر.")
         if self.warehouse_id and self.store_id and self.warehouse.store_id != self.store_id:
@@ -588,6 +598,11 @@ class StockMovement(models.Model):
         ]
 
     def clean(self):
+        from products.variants import ensure_stock_product
+        try:
+            ensure_stock_product(self.product if self.product_id else None)
+        except ValueError as error:
+            raise ValidationError(str(error)) from error
         if self.product_id and self.store_id and self.product.store_id != self.store_id:
             raise ValidationError("المنتج يجب أن يتبع نفس المتجر.")
         if self.warehouse_id and self.store_id and self.warehouse.store_id != self.store_id:

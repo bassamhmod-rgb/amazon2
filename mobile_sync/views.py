@@ -2,6 +2,7 @@ from orders.consignment import ConsignmentConflict
 from .movement_attribution import serialize_attributed, apply_attributed, repair_attribution
 from .pull_snapshot import changed_rows
 from .input_money import validate_input_data
+from products.variants import validate_product_variant, variant_metadata, synchronize_family_labels
 from .order_identity import OrderIdentityCollision, resolve_document, bind_document, document_key, verify_legacy_retry
 from .customer_resolution import CustomerIdentityCollision
 import hashlib
@@ -1003,6 +1004,12 @@ def _apply_product_change(store, payload, server_id=None, category_resolver=None
         if len(product_number) > 100:
             raise ValueError("رقم المادة يجب ألا يتجاوز 100 حرف")
         update_fields["product_number"] = product_number
+    validate_product_variant(
+        raw=update_fields.get("input_data", obj.input_data if obj else None),
+        previous=obj.input_data if obj else None,
+        stock=_to_float(payload.get("stock")), allow_negative=update_fields["allow_negative_stock_sale"],
+        product=obj, store=store,
+    )
     if category is not None:
         update_fields["category"] = category
     if category2 is not None:
@@ -1014,6 +1021,7 @@ def _apply_product_change(store, payload, server_id=None, category_resolver=None
                 update_fields["access_id"] = access_id
         Product.objects.filter(id=obj.id, store=store).update(**update_fields)
         obj.refresh_from_db()
+        synchronize_family_labels(obj)
         if main_image_file is not None:
             obj.main_image.save(main_image_file.name, main_image_file, save=True)
             obj.mobile_update_time = now_minute
@@ -4328,6 +4336,10 @@ def orders_push(request):
                         continue
 
                     product = resolve_product(item_payload)
+                    if product is not None and (variant_metadata(product.input_data) or {}).get("role") == "parent":
+                        errors.append({"detail": "اختر متغيراً محدداً للمادة.", "local_order_id": local_order_id})
+                        prepared_items = None
+                        break
                     if product is None:
                         errors.append({
                             "detail": "product not found",

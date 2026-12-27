@@ -30,6 +30,13 @@ class ProductForm(forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.store = store
         self.input_source = json.loads(self.instance.input_data) if self.instance.input_data else None
+        if self.input_source and self.input_source.get('values', {}).get('imei_tracking') == '1':
+            self.fields['stock'].disabled = True
+        if self.input_source and self.input_source.get('variant'):
+            self.fields['stock'].disabled = True
+            self.fields['allow_negative_stock_sale'].disabled = True
+            if self.input_source['variant'].get('role') == 'sku':
+                self.fields['name'].disabled = True
         self.fields['input_currency'].initial = self.input_source['currency'] if self.input_source else (store.pricing_currency if store else 'SYP')
         self.fields['input_currency'].disabled = bool(self.instance.pk)
         for key in ('price', 'buy_price'):
@@ -94,7 +101,9 @@ class ProductForm(forms.ModelForm):
             values[key] = raw
             base_value = value if currency == self.store.pricing_currency else value / rate if self.store.pricing_currency == 'USD' else value * rate
             cleaned[key] = base_value.quantize(Decimal('0.000000000001'))
-        self.instance.input_data = json.dumps(dict(version=1, currency=currency, values=values))
+        envelope = dict(self.input_source or {})
+        envelope.update(version=1, currency=currency, values=values)
+        self.instance.input_data = json.dumps(envelope)
         return cleaned
 
 # ًں‘‡ ظٹط¨ظ‚ظ‰ ظƒظ…ط§ ظ‡ظˆ

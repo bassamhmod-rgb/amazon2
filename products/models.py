@@ -4,6 +4,7 @@ from stores.models import Store
 from django.db.models import Sum, F, Q
 from decimal import Decimal
 from orders.models import OrderItem
+from django.core.exceptions import ValidationError
 
 
 def _touch_update_time(instance, kwargs):
@@ -58,7 +59,18 @@ class Category(models.Model):
 
 class ProductQuerySet(models.QuerySet):
     def storefront_visible(self):
-        return self.filter(active=True, show_in_storefront=True).exclude(
+        from django.db.models.functions import Cast
+        from django.db import connections
+        if connections[self.db].vendor == "postgresql":
+            role = models.Func(Cast("input_data", models.JSONField()),
+                models.Value("variant"), models.Value("role"),
+                function="jsonb_extract_path_text", output_field=models.CharField())
+        else:
+            role = models.Func(models.F("input_data"), models.Value("$.variant.role"),
+                function="json_extract", output_field=models.CharField())
+        return self.annotate(_variant_role=role).filter(
+            Q(_variant_role__isnull=True) | ~Q(_variant_role="parent")
+        ).filter(active=True, show_in_storefront=True).exclude(
             Q(category__show_in_storefront=False) |
             Q(category2__show_in_storefront=False))
 
@@ -70,6 +82,9 @@ class Product(models.Model):
 
     @property
     def is_storefront_visible(self):
+        from .variants import variant_metadata
+        if (variant_metadata(self.input_data) or {}).get("role") == "parent":
+            return False
         return (self.active and self.show_in_storefront and
                 (self.category_id is None or self.category.show_in_storefront) and
                 (self.category2_id is None or self.category2.show_in_storefront))
@@ -147,10 +162,41 @@ class Product(models.Model):
     def __str__(self):
         return self.name
 
+    def _validate_variant(self):
+        from .variants import validate_product_variant
+        previous = None
+        if self.pk:
+            previous = Product.objects.filter(pk=self.pk).values_list("input_data", flat=True).first()
+        return validate_product_variant(raw=self.input_data, previous=previous,
+            stock=self.stock, allow_negative=self.allow_negative_stock_sale,
+            product=self if self.pk else None, store=self.store if self.store_id else None)
+
+    def clean(self):
+        super().clean()
+        try:
+            self._validate_variant()
+        except ValueError as error:
+            raise ValidationError(str(error)) from error
+
+    def delete(self, *args, **kwargs):
+        from .variants import variant_metadata
+        if variant_metadata(self.input_data):
+            from django.db.models.deletion import ProtectedError
+            raise ProtectedError("أوقف المتغير أو المادة بدلاً من حذفها.", {self})
+        return super().delete(*args, **kwargs)
+
     def save(self, *args, **kwargs):
+        variant = self._validate_variant()
         _touch_update_time(self, kwargs)
         _touch_mobile_update_time(self, kwargs)
-        return super().save(*args, **kwargs)
+        if not variant or variant["role"] != "parent":
+            return super().save(*args, **kwargs)
+        from django.db import transaction
+        from .variants import synchronize_family_labels
+        with transaction.atomic():
+            result = super().save(*args, **kwargs)
+            synchronize_family_labels(self)
+            return result
 
     # ⭐⭐⭐ المخزون الحقيقي = المخزون الابتدائي + الحركات
     @property

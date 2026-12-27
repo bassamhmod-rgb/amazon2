@@ -1193,6 +1193,13 @@ def product_delete(request, store_slug, product_id):
     if request.method == "POST":
         try:
             with transaction.atomic():
+                candidate = product_qs.first()
+                raw = getattr(candidate, "input_data", None)
+                if isinstance(raw, str):
+                    from products.variants import variant_metadata
+                    if variant_metadata(raw):
+                        messages.error(request, "أوقف المتغير أو المادة بدلاً من حذفها.")
+                        return redirect("dashboard:products_list", store_slug=store.slug)
                 product_qs.delete()
         except ProtectedError as error:
             from products.deletion import product_deletion_message
