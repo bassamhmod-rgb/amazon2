@@ -1359,6 +1359,8 @@ def merchant_delete_sync_import_api(request, merchant_id):
 
 
 def _apply_delete_sync_from_access(merchant_id):
+    from django.db import transaction
+    from django.db.models.deletion import ProtectedError
     from accounts.models import Customer, StoreUser, Supplier
     from dashboard.models import Expense
     from orders.models import Order, OrderItem
@@ -1451,29 +1453,35 @@ def _apply_delete_sync_from_access(merchant_id):
             if hasattr(model_cls, "store_id"):
                 qs = qs.filter(store_id=merchant_id)
 
+        retain_request = False
         try:
-            target = qs.first()
-            if target:
-                if model_key == "orders.Order":
-                    # Delete items first with skip flags to avoid touching parent update_time
-                    # while parent is being removed by sync.
-                    for item in OrderItem.objects.filter(order_id=target.id):
-                        item._skip_delete_sync = True
-                        item._skip_order_update_touch = True
-                        item.delete()
-                    target._skip_delete_sync = True
-                    target._skip_order_update_touch = True
-                    target.delete()
-                else:
-                    target._skip_delete_sync = True
-                    target._skip_order_update_touch = True
-                    target.delete()
-                applied += 1
+            # A blocked deletion must roll back its signals/logs and leave the
+            # outer sync transaction usable for the remaining requests.
+            with transaction.atomic():
+                target = qs.first()
+                if target:
+                    if model_key == "orders.Order":
+                        for item in OrderItem.objects.filter(order_id=target.id):
+                            item._skip_delete_sync = True
+                            item._skip_order_update_touch = True
+                            item.delete()
+                        target._skip_delete_sync = True
+                        target._skip_order_update_touch = True
+                        target.delete()
+                    else:
+                        target._skip_delete_sync = True
+                        target._skip_order_update_touch = True
+                        target.delete()
+                    applied += 1
+        except ProtectedError:
+            errors += 1
+            retain_request = True
         except Exception:
             errors += 1
         finally:
-            row.delete()
-            cleared += 1
+            if not retain_request:
+                row.delete()
+                cleared += 1
 
     return {"applied": applied, "cleared": cleared, "errors": errors}
 
