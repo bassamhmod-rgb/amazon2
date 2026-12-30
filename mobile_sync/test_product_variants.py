@@ -23,6 +23,22 @@ class ProductVariantSyncTests(TestCase):
             variant["options"] = {"Color": ["Red", "Blue"]}
         return json.dumps(dict(version=1, currency="USD", values={"price": "10"}, variant=variant))
 
+    def test_disable_empty_parent_but_keep_family_with_barcode_free_sku(self):
+        parent = self.product("Shirt", self.source("parent"))
+        ordinary = json.dumps(dict(version=1, currency="USD", values={"price": "10"}))
+
+        def update(raw):
+            return _apply_product_change(self.store, dict(name="Shirt", price=10,
+                input_data=raw, stock=0), server_id=parent.pk)[0]
+
+        self.assertIsNone(variant_metadata(update(ordinary).input_data))
+        update(self.source("parent"))
+        sku = json.loads(self.source())
+        del sku["variant"]["barcode"]
+        self.product("Shirt - Red", json.dumps(sku))
+        with self.assertRaises(ValueError):
+            update(ordinary)
+
     def test_imei_openings_refused_and_historical_stock_preserved(self):
         raw = json.dumps(dict(version=1, currency="USD",
                               values={"price": "10", "imei_tracking": "1"}))

@@ -46,6 +46,16 @@ def validate_product_variant(*, raw, previous=None, stock=0,
                 or saved["stock"] != stock):
             raise ValueError("مواد الآيمي بلا كميات افتتاحية؛ أدخل الأجهزة بفاتورة شراء.")
     variant, old = variant_metadata(raw), variant_metadata(previous)
+    if (old and old["role"] == "parent" and not variant and "variant" not in data
+            and isinstance(data.get("values"), dict) and store is not None and product is not None):
+        from .models import Product
+        family = old["family_id"]
+        candidates = Product.objects.filter(store=store, input_data__contains=family)
+        for candidate in candidates.exclude(pk=product.pk).only("input_data"):
+            other = variant_metadata(candidate.input_data)
+            if other and other["role"] == "sku" and other["family_id"] == family:
+                raise ValueError("لا يمكن إلغاء التفعيل لوجود متغيرات محفوظة.")
+        return
     if old and (not variant or old["family_id"] != variant["family_id"]
                 or old["role"] != variant["role"]
                 or (old["role"] == "sku" and old["attributes"] != variant["attributes"])):
